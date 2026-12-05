@@ -7,7 +7,8 @@ export function useEditorHandle() {
   const selection = useCallback(() => ref.current?.selection() ?? null, [])
   const replace = useCallback((range: EditorSelection, insert: string) => ref.current?.replace(range, insert) ?? false, [])
   const insert = useCallback((text: string) => ref.current?.insert(text) ?? false, [])
+  const syncText = useCallback((key: string, body: string) => ref.current?.syncText(key, body), [])
   const toggleChecklist = useCallback(() => ref.current?.toggleChecklist(), [])
   const toggleComment = useCallback(() => ref.current?.toggleComment(), [])
-  return { ref, selection, replace, insert, toggleChecklist, toggleComment }
+  return { ref, selection, replace, insert, syncText, toggleChecklist, toggleComment }
 }

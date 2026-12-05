@@ -1263,7 +1263,23 @@ kbd {
   opacity: 0.6;
 }
 
-.save-status.is-failed {
+.save-conflict {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.save-conflict p {
+  margin: 0;
+  flex-basis: 100%;
+}
+
+.save-status.is-failed,
+.save-status.is-conflict {
   color: var(--danger);
   font-weight: 500;
 }
