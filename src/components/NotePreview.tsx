@@ -8,6 +8,7 @@ import { useEscape } from '../app/useEscape'
 import { flattenExpansion, type ExpansionSpan } from '../lib/snippets'
 import { fillInParts } from '../lib/variables'
 import { checklists } from '../editor/checklists'
+import { listPreview } from '../editor/lists'
 import { replaceState } from '../editor/replaceState'
 import { zenAppearance } from '../editor/theme'
 
@@ -106,6 +107,7 @@ export function NotePreview({ text, snippets, highlights, onOpenSnippet, onExit 
           EditorView.contentAttributes.of({ 'aria-label': 'Preview with snippets filled in' }),
           EditorView.decorations.of(spanDecorations(expansion.spans, highlights)),
           checklists({ interactive: false }),
+          listPreview,
           placeholder('Nothing here yet.'),
           EditorView.domEventHandlers({
             mousedown(event) {

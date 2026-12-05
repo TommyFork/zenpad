@@ -1,3 +1,5 @@
+import { linesOutsideFences } from './lists'
+
 // Markdown task lists: `- [ ] to do` and `- [x] done`, as GitHub writes them.
 
 export interface TaskLine {
@@ -21,7 +23,6 @@ export interface TaskProgress {
 
 const TASK_LINE = /^(\s*)([-*+]|\d{1,9}[.)])(\s+)\[([ xX])\](?=\s|$)/
 const LIST_ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+/
-const FENCE = /^\s{0,3}(`{3,}|~{3,})/
 
 export function parseTaskLine(text: string, line = 0): TaskLine | null {
   const match = TASK_LINE.exec(text)
@@ -42,30 +43,20 @@ export function parseTaskLine(text: string, line = 0): TaskLine | null {
 // Every task in the text, leaving out lines inside fenced code blocks.
 export function parseTasks(text: string): TaskLine[] {
   const tasks: TaskLine[] = []
-  let fence: string | null = null
   const indents: number[] = []
-  text.split('\n').forEach((line, index) => {
-    const opener = FENCE.exec(line)?.[1]
-    if (fence) {
-      if (opener && opener[0] === fence[0] && opener.length >= fence.length && line.trim() === opener) fence = null
-      return
-    }
-    if (opener) {
-      fence = opener
-      return
-    }
+  for (const { index, line } of linesOutsideFences(text)) {
     const task = parseTaskLine(line, index)
     if (!task) {
       // Prose between tasks starts a new list.
       if (line.trim() !== '') indents.length = 0
-      return
+      continue
     }
     // Nesting follows indentation relative to the tasks above, so two-space and four-space lists both work.
     while (indents.length > 0 && indents[indents.length - 1] >= task.markerFrom) indents.pop()
     task.depth = indents.length
     indents.push(task.markerFrom)
     tasks.push(task)
-  })
+  }
   return tasks
 }
 

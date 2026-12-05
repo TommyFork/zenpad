@@ -8,6 +8,7 @@ import { drawSelection, EditorView, keymap, placeholder, tooltips } from '@codem
 import { checklists, toggleChecklistLines } from './checklists'
 import { comments, toggleComment } from './comments'
 import { extractTooltip } from './extractTooltip'
+import { listEditing } from './lists'
 import { foldedRanges } from '@codemirror/language'
 import { parseDocumentKey } from '../app/documents'
 import { readOpenBlocks, writeOpenBlocks } from '../lib/settings'
@@ -169,6 +170,7 @@ export function Editor({
       snippetCompletion((name) => callbacks.current.onCreateSnippet(name)),
       noteVariables,
       checklists({ interactive: true }),
+      listEditing,
       comments,
       extractTooltip(
         () => callbacks.current.onExtract(),
