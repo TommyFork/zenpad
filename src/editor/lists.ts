@@ -1,5 +1,5 @@
 import { syntaxTree } from '@codemirror/language'
-import { Prec, StateEffect, StateField, type EditorState, type Line, type Range } from '@codemirror/state'
+import { Prec, StateEffect, StateField, type ChangeSpec, type EditorState, type Line, type Range } from '@codemirror/state'
 import { Decoration, EditorView, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import { emptyListMarker, firstListMarker, listItems, markerKind, nextListMarker, type ListItem } from '../lib/lists'
 import { parseTaskLine } from '../lib/tasks'
@@ -139,11 +139,13 @@ function changeListLevel(view: EditorView, direction: -1 | 1): boolean {
 
   let targetIndex: number | undefined = item.parent
   let indent: string
+  let column: number
   let marker: string | null
   if (direction === -1) {
     if (targetIndex === undefined) return true
     const parent = items.get(targetIndex)!
     indent = parent.indent
+    column = parent.visualColumn
     marker = nextListMarker(parent.marker)
   } else {
     let siblingIndex: number | undefined = index - 1
@@ -159,6 +161,7 @@ function changeListLevel(view: EditorView, direction: -1 | 1): boolean {
     const child = childIndex === undefined ? undefined : items.get(childIndex)
     targetIndex = childIndex ?? siblingIndex
     indent = child?.indent ?? childIndent(sibling)
+    column = child?.visualColumn ?? indent.length
     marker = child ? nextListMarker(child.marker) : firstListMarker(sibling.marker)
   }
   if (!marker) return true
@@ -167,14 +170,35 @@ function changeListLevel(view: EditorView, direction: -1 | 1): boolean {
   const textFrom = current ? task?.textFrom ?? current.textFrom : line.length
   const targetTask = parseTaskLine(state.doc.line(targetIndex + 1).text)
   const box = task?.checked ? '[x] ' : task || targetTask ? '[ ] ' : ''
-  return replaceListPrefix(view, line, textFrom, `${indent}${marker} ${box}`, fresh)
+  const descendants = current ? moveDescendants(state, items, index, column, marker) : []
+  return replaceListPrefix(view, line, textFrom, `${indent}${marker} ${box}`, fresh, descendants)
 }
 
-function replaceListPrefix(view: EditorView, line: Line, width: number, insert: string, fresh: boolean) {
+function moveDescendants(state: EditorState, items: Map<number, ListItem>, root: number, column: number, marker: string): ChangeSpec[] {
+  const changes: ChangeSpec[] = []
+  const childColumns = new Map([[root, column + marker.length + 1]])
+  const shift = column - items.get(root)!.visualColumn
+  for (let index = root + 1; ; index++) {
+    const item = items.get(index)
+    if (item?.parent === undefined) break
+    const parentChildColumn = childColumns.get(item.parent)
+    if (parentChildColumn === undefined) break
+    const nextColumn = Math.max(parentChildColumn, item.visualColumn + shift)
+    childColumns.set(index, nextColumn + item.marker.length + 1)
+    const line = state.doc.line(index + 1)
+    const indent = ' '.repeat(nextColumn)
+    if (indent !== line.text.slice(0, item.markerFrom)) {
+      changes.push({ from: line.from, to: line.from + item.markerFrom, insert: indent })
+    }
+  }
+  return changes
+}
+
+function replaceListPrefix(view: EditorView, line: Line, width: number, insert: string, fresh: boolean, descendants: ChangeSpec[]) {
   const { anchor, head } = view.state.selection.main
   const map = (pos: number) => line.from + insert.length + Math.max(0, pos - line.from - width)
   view.dispatch({
-    changes: { from: line.from, to: line.from + width, insert },
+    changes: [{ from: line.from, to: line.from + width, insert }, ...descendants],
     selection: { anchor: map(anchor), head: map(head) },
     effects: setFreshListLine.of(fresh ? line.from : null),
     scrollIntoView: true,

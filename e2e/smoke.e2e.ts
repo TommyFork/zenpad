@@ -398,6 +398,26 @@ test('nests a changed marker and outdents back to the root one level at a time',
   await expect(lines.last()).toHaveText('Plain text')
 })
 
+test('moves a list item together with its explicit and inferred descendants', async ({ page }) => {
+  await page.goto('/')
+  const editor = page.locator('.cm-content')
+  await expect(editor).toContainText('Welcome to Zenpad')
+  await page.getByRole('button', { name: 'New note' }).first().click()
+  await expect(editor).not.toContainText('Welcome to Zenpad')
+  await editor.click()
+  await page.keyboard.insertText('- First\n- Parent\na. Child\n   - Grandchild\n- Unrelated')
+  const lines = editor.locator('.cm-line')
+  await lines.nth(1).getByText('Parent').click()
+  const contents = () => lines.allTextContents()
+
+  await page.keyboard.press('Tab')
+  await expect.poll(contents).toEqual(['- First', '  - Parent', '    a. Child', '       - Grandchild', '- Unrelated'])
+  await page.keyboard.press('Shift+Tab')
+  await expect.poll(contents).toEqual(['- First', '- Parent', '  a. Child', '     - Grandchild', '- Unrelated'])
+  await page.keyboard.press('ControlOrMeta+KeyZ')
+  await expect.poll(contents).toEqual(['- First', '  - Parent', '    a. Child', '       - Grandchild', '- Unrelated'])
+})
+
 test('keeps a checked task interactive when moved into a lettered list', async ({ page }) => {
   await page.goto('/')
   const editor = page.locator('.cm-content')
