@@ -25,11 +25,17 @@ export function useAutosave(onError: (error: unknown) => void) {
     onErrorRef.current = onError
   })
 
+  const warnAboutDraft = useCallback((event: BeforeUnloadEvent) => {
+    event.preventDefault()
+    event.returnValue = true
+  }, [])
+
   const reset = useCallback((doc: DocumentRef, body: string) => {
     session.current = { doc, base: body, draft: null, conflict: null }
+    window.removeEventListener('beforeunload', warnAboutDraft)
     setConflict(null)
     setStatus('saved')
-  }, [])
+  }, [warnAboutDraft])
 
   const flush = useCallback(async () => {
     window.clearTimeout(timer.current)
@@ -50,6 +56,7 @@ export function useAutosave(onError: (error: unknown) => void) {
             active.base = body
             if (active.draft === body) {
               active.draft = null
+              window.removeEventListener('beforeunload', warnAboutDraft)
               setStatus('saved')
             }
             return true
@@ -64,17 +71,18 @@ export function useAutosave(onError: (error: unknown) => void) {
       if (!(await inFlight.current)) return false
     }
     return true
-  }, [])
+  }, [warnAboutDraft])
 
   const schedule = useCallback((body: string) => {
     const active = session.current
     if (!active) return
+    if (active.draft === null) window.addEventListener('beforeunload', warnAboutDraft)
     active.draft = body
     if (active.conflict) return
     setStatus('saving')
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(flush, SAVE_DELAY_MS)
-  }, [flush])
+  }, [flush, warnAboutDraft])
 
   const isClean = useCallback(() => session.current?.draft == null, [])
 
@@ -115,20 +123,10 @@ export function useAutosave(onError: (error: unknown) => void) {
     return () => {
       document.removeEventListener('visibilitychange', flushWhenHidden)
       window.removeEventListener('pagehide', flush)
+      window.removeEventListener('beforeunload', warnAboutDraft)
       window.clearTimeout(timer.current)
     }
-  }, [flush])
-
-  useEffect(() => {
-    if (!conflict) return
-    const warnAboutDraft = (event: BeforeUnloadEvent) => {
-      if (!session.current?.conflict) return
-      event.preventDefault()
-      event.returnValue = true
-    }
-    window.addEventListener('beforeunload', warnAboutDraft)
-    return () => window.removeEventListener('beforeunload', warnAboutDraft)
-  }, [conflict])
+  }, [flush, warnAboutDraft])
 
   return { status, conflict, schedule, flush, reset, isClean, refresh, replaceSaved }
 }

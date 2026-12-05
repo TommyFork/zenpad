@@ -253,7 +253,7 @@ export function Editor({
     // Blocks start folded, except the ones left open last time. A cached state keeps them as they were.
     const folds = cached ? [] : foldVariableBlocks(view.state, new Set(readOpenBlocks(document.key)))
     view.dispatch({ effects: [setSnippetBodies.of(snippetsRef.current), ...folds] })
-    if (cached) view.dispatch({ effects: EditorView.scrollIntoView(cached.selection.main.head, { y: 'center' }) })
+    if (cached) view.dispatch({ effects: EditorView.scrollIntoView(state.selection.main.head, { y: 'center' }) })
     else view.scrollDOM.scrollTop = 0
     if (document.focus) view.focus()
   }, [document, placeholderText])

@@ -75,17 +75,30 @@ test('syncs saved edits without switching notes or reviving a stale editor', asy
   await otherEditor.press('ControlOrMeta+z')
   await expect(otherEditor).toHaveText('Shared note updated')
 
+  const cursorLine = 'Return to this line'
+  const tail = Array.from({ length: 80 }, (_, index) => `Trailing line ${index + 1}`).join('\n')
+  const removedLines = 'Line to remove from the old document\n'.repeat(80)
+  await editor.press('End')
+  await page.keyboard.insertText(`\n${removedLines}${cursorLine}\n${tail}`)
+  await expect(saved).toHaveText('Saved')
+  await expect(otherEditor).toContainText('Line to remove from the old document')
+  await other.locator('.cm-scroller').evaluate((scroller) => {
+    scroller.scrollTop = (scroller.scrollHeight - scroller.clientHeight) / 2
+  })
+  const cursorTarget = otherEditor.getByText(cursorLine, { exact: true })
+  await cursorTarget.click()
+
   await other.getByRole('button', { name: 'New note' }).first().click()
   await expect(otherEditor.locator('.cm-placeholder')).toHaveText('Start writing…')
   await other.keyboard.insertText('Separate note')
   await expect(other.locator('.save-status')).toHaveText('Saved')
-  await editor.press('End')
-  await page.keyboard.insertText(' again')
-  const sharedNote = other.locator('#sidebar-section-notes').getByRole('button', { name: /^Shared note updated again/ })
+  await editor.press('ControlOrMeta+a')
+  await page.keyboard.insertText(`Shortened shared note\n${cursorLine}\n${tail}`)
+  const sharedNote = other.locator('#sidebar-section-notes').getByRole('button', { name: /^Shortened shared note/ })
   await expect(sharedNote).toBeVisible()
   await expect(otherEditor).toHaveText('Separate note')
   await sharedNote.click()
-  await expect(otherEditor).toHaveText('Shared note updated again')
+  await expect(cursorTarget).toBeInViewport()
 })
 
 test('pauses sync after five minutes hidden and catches up when visible again', async ({ page, context }) => {
@@ -166,10 +179,19 @@ for (const resolution of ['Use saved version', 'Replace saved version with my dr
     }
 
     const conflictAlert = (tab: Page) => tab.getByRole('alert').filter({ hasText: 'autosave is paused' })
+    const unloadIsBlocked = (tab: Page) => tab.evaluate(() => {
+      const event = new Event('beforeunload', { cancelable: true })
+      return !window.dispatchEvent(event)
+    })
+    await expect(page.locator('.save-status')).toHaveText('Saving')
+    expect(await unloadIsBlocked(page)).toBe(true)
+
     await context.clock.runFor(150)
     await expect.poll(async () => (await conflictAlert(page).count()) + (await conflictAlert(other).count())).toBe(1)
     const [paused, saved] = await conflictAlert(page).isVisible() ? writers : [...writers].reverse()
     await expect(saved.page.locator('.save-status')).toHaveText('Saved')
+    expect(await unloadIsBlocked(saved.page)).toBe(false)
+    expect(await unloadIsBlocked(paused.page)).toBe(true)
     await expect(saved.editor).toHaveText(saved.draft)
     await expect(paused.editor).toHaveText(paused.draft)
 
@@ -190,6 +212,7 @@ for (const resolution of ['Use saved version', 'Replace saved version with my dr
     const expected = resolution === 'Use saved version' ? saved.draft : paused.draft
     await expect(conflictAlert(paused.page)).toBeHidden()
     await expect(paused.page.locator('.save-status')).toHaveText('Saved')
+    expect(await unloadIsBlocked(paused.page)).toBe(false)
     await expect(paused.editor).toHaveText(expected)
     await expect(saved.editor).toHaveText(expected)
   })
