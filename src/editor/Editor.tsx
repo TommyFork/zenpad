@@ -3,7 +3,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown'
 import { LanguageSupport } from '@codemirror/language'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
-import { EditorState, Prec, type Extension } from '@codemirror/state'
+import { EditorState, Prec, Transaction, type Extension } from '@codemirror/state'
 import { drawSelection, EditorView, keymap, placeholder, tooltips } from '@codemirror/view'
 import { checklists, toggleChecklistLines } from './checklists'
 import { comments, toggleComment } from './comments'
@@ -19,6 +19,28 @@ import { setSnippetBodies, snippetBodiesField, type SnippetBodies } from './snip
 import { zenAppearance } from './theme'
 
 const TOOLTIP_EDGE_MARGIN = 12
+
+function savedTextChanges(state: EditorState, body: string) {
+  const current = state.doc.toString()
+  if (current === body) return null
+  let from = 0
+  let to = current.length
+  let insertEnd = body.length
+  while (from < to && from < insertEnd && current[from] === body[from]) from++
+  while (to > from && insertEnd > from && current[to - 1] === body[insertEnd - 1]) {
+    to--
+    insertEnd--
+  }
+  return state.changes({ from, to, insert: body.slice(from, insertEnd) })
+}
+
+const savedTextAnnotations = [Transaction.remote.of(true), Transaction.addToHistory.of(false)]
+
+function syncSavedText(view: EditorView, body: string) {
+  const changes = savedTextChanges(view.state, body)
+  if (!changes) return
+  view.dispatch({ changes, annotations: savedTextAnnotations, effects: view.scrollSnapshot().map(changes) })
+}
 
 export interface EditorDocument {
   key: string
@@ -41,6 +63,7 @@ export interface EditorSelection {
 
 export interface EditorHandle {
   selection: () => EditorSelection | null
+  syncText: (key: string, body: string) => void
   replace: (selection: EditorSelection, insert: string) => boolean
   // Puts text at the cursor, over any selected text.
   insert: (text: string) => boolean
@@ -55,7 +78,7 @@ interface EditorProps {
   document: EditorDocument
   snippets: SnippetBodies
   placeholderText: string
-  onChange: (text: string) => void
+  onChange: (key: string, text: string) => void
   // Opens the named snippet, creating it first when it doesn't exist yet.
   onOpenSnippet: (name: string) => void
   onCreateSnippet: (name: string) => void
@@ -106,6 +129,10 @@ export function Editor({
           before: doc.sliceString(Math.max(0, from - 1), from),
           after: doc.sliceString(to, Math.min(doc.length, to + 1)),
         }
+      },
+      syncText(key, body) {
+        const view = viewRef.current
+        if (view && openKey.current === key) syncSavedText(view, body)
       },
       replace(selection, insert) {
         const view = viewRef.current
@@ -180,10 +207,12 @@ export function Editor({
       EditorView.clickAddsSelectionRange.of(() => false),
       EditorView.contentAttributes.of({ spellcheck: 'true', autocapitalize: 'sentences', 'aria-label': 'Note' }),
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) callbacks.current.onChange(update.state.doc.toString())
         const key = openKey.current
+        if (!key) return
+        const edited = update.transactions.some((transaction) => transaction.docChanged && !transaction.annotation(Transaction.remote))
+        if (edited) callbacks.current.onChange(key, update.state.doc.toString())
         const foldsChanged = foldedRanges(update.startState) !== foldedRanges(update.state)
-        if (key && (update.docChanged || foldsChanged)) writeOpenBlocks(key, openBlockNames(update.state))
+        if (edited || (!update.docChanged && foldsChanged)) writeOpenBlocks(key, openBlockNames(update.state))
       }),
       zenAppearance,
     ]
@@ -199,12 +228,18 @@ export function Editor({
   useEffect(() => {
     const view = viewRef.current
     if (!view) return
+    if (openKey.current === document.key && !document.reload) {
+      syncSavedText(view, document.text)
+      if (document.focus) view.focus()
+      return
+    }
     if (openKey.current) cachedStates.current.set(openKey.current, view.state)
     if (document.reload) cachedStates.current.clear()
 
     const cached = cachedStates.current.get(document.key)
+    const changes = cached && savedTextChanges(cached, document.text)
     const state =
-      cached ??
+      (changes ? cached.update({ changes, annotations: savedTextAnnotations }).state : cached) ??
       EditorState.create({
         doc: document.text,
         extensions: [

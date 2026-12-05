@@ -11,17 +11,32 @@ export async function createNote(body = ''): Promise<Note> {
   return note
 }
 
-export async function saveNoteBody(id: string, body: string): Promise<void> {
-  await db.notes.update(id, { body, updatedAt: Date.now() })
+export interface BodySaveConflict {
+  storedBody: string | undefined
+}
+
+export function readDocumentBody(kind: 'note' | 'snippet', id: string): Promise<string | undefined> {
+  const table = kind === 'note' ? db.notes : db.snippets
+  return table.get(id).then((record) => record?.body)
+}
+
+export function saveDocumentBody(
+  kind: 'note' | 'snippet', id: string, base: string, body: string,
+): Promise<BodySaveConflict | null> {
+  const table = kind === 'note' ? db.notes : db.snippets
+  return db.transaction('rw', table, async () => {
+    const stored = await table.get(id)
+    if (!stored) return { storedBody: undefined }
+    if (stored.body === body) return null
+    if (stored.body !== base) return { storedBody: stored.body }
+    await table.update(id, { body, updatedAt: Date.now() })
+    return null
+  })
 }
 
 // Favoriting leaves updatedAt alone so the note keeps its place in the list.
 export async function setNoteFavorite(id: string, favorite: boolean): Promise<void> {
   await db.notes.update(id, { favorite })
-}
-
-export async function saveSnippetBody(id: string, body: string): Promise<void> {
-  await db.snippets.update(id, { body, updatedAt: Date.now() })
 }
 
 export async function createSnippet(name: string, body = ''): Promise<Snippet> {
@@ -61,10 +76,6 @@ export async function deleteNote(id: string): Promise<Note | undefined> {
   const note = await db.notes.get(id)
   await db.notes.delete(id)
   return note
-}
-
-export async function deleteBlankNotes(): Promise<void> {
-  await db.notes.filter((note) => note.body.trim() === '').delete()
 }
 
 export async function deleteSnippet(id: string): Promise<Snippet | undefined> {

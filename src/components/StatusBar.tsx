@@ -7,6 +7,7 @@ const SAVE_LABELS: Record<SaveStatus, string> = {
   saved: 'Saved',
   saving: 'Saving',
   failed: 'Not saved',
+  conflict: 'Autosave paused',
 }
 
 interface StatusBarProps {

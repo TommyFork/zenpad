@@ -1,13 +1,13 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EditorDocument } from '../editor/Editor'
 import { db, type Note, type Snippet } from '../lib/db'
 import {
   createNote,
   createSnippet,
-  deleteBlankNotes,
   deleteNote,
   deleteSnippet,
   isSnippetNameTaken,
+  readDocumentBody,
   renameSnippet,
   restoreNote,
   restoreSnippet,
@@ -36,12 +36,11 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function loadBody(doc: DocumentRef): Promise<string | undefined> {
-  const record = doc.kind === 'note' ? await db.notes.get(doc.id) : await db.snippets.get(doc.id)
-  return record?.body
-}
-
-export function useWorkspace({ notes, snippets }: Library, showToast: ShowToast) {
+export function useWorkspace(
+  { notes, snippets }: Library,
+  showToast: ShowToast,
+  syncEditorText: (key: string, body: string) => void,
+) {
   const [openDoc, setOpenDoc] = useState<DocumentRef | null>(null)
   const [editorDocument, setEditorDocument] = useState<EditorDocument | null>(null)
   const [returnToCandidate, setReturnTo] = useState<DocumentRef | null>(null)
@@ -53,22 +52,41 @@ export function useWorkspace({ notes, snippets }: Library, showToast: ShowToast)
   const creating = useRef(false)
 
   const autosave = useAutosave((error) => showToast(`Couldn't save: ${errorMessage(error)}`))
-  const { flush, schedule } = autosave
+  const { flush, schedule, reset, refresh, isClean, conflict, status } = autosave
+  const openDocRecord =
+    openDoc?.kind === 'note'
+      ? notes.find((note) => note.id === openDoc.id)
+      : snippets.find((snippet) => snippet.id === openDoc?.id)
+  const storedBody = openDocRecord?.body
+
+  const applySavedBody = useCallback((doc: DocumentRef, body: string) => {
+    syncEditorText(documentKey(doc), body)
+    textRef.current = body
+    setText(body)
+  }, [syncEditorText])
+
+  useEffect(() => {
+    if (!openDoc || openDocRef.current !== openDoc) return
+    const read = new AbortController()
+    void refresh((body) => applySavedBody(openDoc, body), read.signal)
+    return () => read.abort()
+  }, [openDoc, storedBody, status, refresh, applySavedBody])
 
   const openDocument = useCallback(
     async (next: DocumentRef, { reload = false, focusName = false }: OpenOptions = {}) => {
-      await flush()
-      const leaving = openDocRef.current
-      const switching = !isSameDocument(leaving, next)
-      if (switching && leaving?.kind === 'note' && textRef.current.trim() === '') await deleteNote(leaving.id)
-
-      const body = await loadBody(next)
+      if (!(await flush())) return
+      const body = await readDocumentBody(next.kind, next.id)
       if (body === undefined) {
         showToast(`That ${next.kind} no longer exists.`)
         return
       }
-      if (switching) setReturnTo(leaving?.kind === 'note' && next.kind === 'snippet' ? leaving : null)
+      if (!isClean()) return
+      const leaving = openDocRef.current
+      if (!isSameDocument(leaving, next)) {
+        setReturnTo(leaving?.kind === 'note' && next.kind === 'snippet' ? leaving : null)
+      }
       openDocRef.current = next
+      reset(next, body)
       textRef.current = body
       setOpenDoc(next)
       setText(body)
@@ -76,16 +94,16 @@ export function useWorkspace({ notes, snippets }: Library, showToast: ShowToast)
       setEditorDocument({ key: documentKey(next), text: body, reload, focus: !focusName })
       writeLastOpened(documentKey(next))
     },
-    [flush, showToast],
+    [flush, isClean, reset, showToast],
   )
 
   const handleChange = useCallback(
-    (body: string) => {
+    (key: string, body: string) => {
       const doc = openDocRef.current
-      if (!doc) return
+      if (!doc || documentKey(doc) !== key) return
       textRef.current = body
       setText(body)
-      schedule(doc, body)
+      schedule(body)
     },
     [schedule],
   )
@@ -103,6 +121,7 @@ export function useWorkspace({ notes, snippets }: Library, showToast: ShowToast)
 
   function newNote() {
     return createOnce(async () => {
+      if (!(await flush())) return
       const leaving = openDocRef.current
       if (leaving?.kind === 'note' && textRef.current.trim() === '') {
         showToast('You already have a blank note open.')
@@ -115,13 +134,14 @@ export function useWorkspace({ notes, snippets }: Library, showToast: ShowToast)
 
   function newSnippet() {
     return createOnce(async () => {
+      if (!(await flush())) return
       const snippet = await createSnippet(await uniqueSnippetName(NEW_SNIPPET_NAME))
       await openDocument({ kind: 'snippet', id: snippet.id }, { focusName: true })
     })
   }
 
   async function openSnippetByName(name: string) {
-    await flush()
+    if (!(await flush())) return
     const existing = await db.snippets.where('name').equals(name).first()
     const snippet = existing ?? (await createSnippet(name))
     await openDocument({ kind: 'snippet', id: snippet.id })
@@ -144,9 +164,41 @@ export function useWorkspace({ notes, snippets }: Library, showToast: ShowToast)
     await openDocument({ kind: 'note', id: note.id })
   }
 
+  function useSavedVersion() {
+    const doc = openDocRef.current
+    if (!doc || !conflict) return
+    const body = conflict.storedBody
+    if (body !== undefined) {
+      reset(doc, body)
+      applySavedBody(doc, body)
+      return
+    }
+    reset(doc, textRef.current)
+    void openMostRecentNote(doc.id)
+  }
+
+  function saveDraftAsNote() {
+    return createOnce(async () => {
+      const doc = openDocRef.current
+      if (!doc || !conflict || conflict.storedBody !== undefined) return
+      const draft = textRef.current
+      try {
+        const note = await createNote(draft)
+        if (openDocRef.current !== doc || textRef.current !== draft) {
+          showToast('Saved a copy of the draft as a new note.')
+          return
+        }
+        reset(doc, draft)
+        await openDocument({ kind: 'note', id: note.id })
+      } catch (error) {
+        showToast(`Couldn't save a copy: ${errorMessage(error)}`)
+      }
+    })
+  }
+
   // Deleting the open document moves on to another one. Deleting any other document leaves the page as it is.
   async function deleteDocument(doc: DocumentRef) {
-    await flush()
+    if (!(await flush())) return
     const wasOpen = isSameDocument(openDocRef.current, doc)
     if (doc.kind === 'note') {
       const note = await deleteNote(doc.id)
@@ -192,7 +244,7 @@ export function useWorkspace({ notes, snippets }: Library, showToast: ShowToast)
       return snippet.name
     }
     setFocusNameFor(null)
-    await flush()
+    if (!(await flush())) return snippet.name
     await renameSnippet(snippet.id, snippet.name, name)
     await openDocument(doc, { reload: true })
     return name
@@ -222,28 +274,25 @@ export function useWorkspace({ notes, snippets }: Library, showToast: ShowToast)
   }
 
   async function openInitialDocument() {
-    await deleteBlankNotes()
     const lastOpened = parseDocumentKey(readLastOpened() ?? '')
-    if (lastOpened && (await loadBody(lastOpened)) !== undefined) {
+    if (lastOpened && (await readDocumentBody(lastOpened.kind, lastOpened.id)) !== undefined) {
       await openDocument(lastOpened)
       return
     }
     await openMostRecentNote()
   }
 
-  const openDocRecord =
-    openDoc?.kind === 'note'
-      ? notes.find((note) => note.id === openDoc.id)
-      : snippets.find((snippet) => snippet.id === openDoc?.id)
-
   return {
     openDoc,
-    openDocRecord,
     editorDocument,
     returnTo,
     text,
     focusNameFor,
-    saveStatus: autosave.status,
+    saveStatus: status,
+    conflict,
+    useSavedVersion,
+    replaceSavedVersion: autosave.replaceSaved,
+    saveDraftAsNote,
     flush,
     openDocument,
     openInitialDocument,

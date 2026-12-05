@@ -1,14 +1,46 @@
-import { useLiveQuery } from 'dexie-react-hooks'
-import { useMemo } from 'react'
+import { liveQuery } from 'dexie'
+import { useObservable } from 'dexie-react-hooks'
+import { useEffect, useMemo, useState } from 'react'
 import { db, type Note, type Snippet } from '../lib/db'
 import { countSnippetReferences, snippetParents } from '../lib/snippets'
 
 const NO_NOTES: Note[] = []
 const NO_SNIPPETS: Snippet[] = []
+const HIDDEN_SYNC_GRACE_MS = 5 * 60 * 1000
+
+// While paused, keep the last snapshot without listening for database changes.
+const pausedQuery = { subscribe: () => () => {} }
+const queryNotes = () => db.notes.orderBy('updatedAt').reverse().toArray()
+const querySnippets = () => db.snippets.orderBy('name').toArray()
+
+function useLibrarySyncPaused() {
+  const [paused, setPaused] = useState(false)
+
+  useEffect(() => {
+    let timer: number | undefined
+    function updateVisibility() {
+      window.clearTimeout(timer)
+      if (document.hidden) {
+        timer = window.setTimeout(() => setPaused(document.hidden), HIDDEN_SYNC_GRACE_MS)
+      } else {
+        setPaused(false)
+      }
+    }
+    updateVisibility()
+    document.addEventListener('visibilitychange', updateVisibility)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', updateVisibility)
+    }
+  }, [])
+
+  return paused
+}
 
 export function useLibrary() {
-  const notes = useLiveQuery(() => db.notes.orderBy('updatedAt').reverse().toArray())
-  const snippets = useLiveQuery(() => db.snippets.orderBy('name').toArray())
+  const paused = useLibrarySyncPaused()
+  const notes = useObservable<Note[]>(() => paused ? pausedQuery : liveQuery(queryNotes), [paused])
+  const snippets = useObservable<Snippet[]>(() => paused ? pausedQuery : liveQuery(querySnippets), [paused])
 
   const snippetBodies = useMemo(
     () => new Map((snippets ?? NO_SNIPPETS).map((snippet) => [snippet.name, snippet.body])),
