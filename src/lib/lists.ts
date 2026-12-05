@@ -1,5 +1,5 @@
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/
-const LIST_MARKER = /^([ \t]*)([-*+]|\d{1,9}[.)]|[a-zA-Z][.)])([ \t]+|$)/
+export const LIST_MARKER = /^([ \t]*)([-*+]|\d{1,9}[.)]|[a-zA-Z][.)])([ \t]+|$)/
 
 export function* linesOutsideFences(text: string) {
   let fence: string | null = null

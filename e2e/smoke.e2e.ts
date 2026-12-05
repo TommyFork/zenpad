@@ -398,6 +398,29 @@ test('nests a changed marker and outdents back to the root one level at a time',
   await expect(lines.last()).toHaveText('Plain text')
 })
 
+test('keeps a checked task interactive when moved into a lettered list', async ({ page }) => {
+  await page.goto('/')
+  const editor = page.locator('.cm-content')
+  await expect(editor).toContainText('Welcome to Zenpad')
+  await page.getByRole('button', { name: 'New note' }).first().click()
+  await expect(editor).not.toContainText('Welcome to Zenpad')
+  await editor.click()
+  await page.keyboard.insertText('a. Parent\n   - [x] Done')
+
+  const checkbox = editor.getByRole('checkbox')
+  const progress = page.locator('.task-progress')
+  await expect(progress).toHaveText('100% done')
+  await page.keyboard.press('Shift+Tab')
+  await expect(editor.locator('.cm-task-line')).toHaveText('b.Done')
+  await expect(checkbox).toHaveAttribute('aria-checked', 'true')
+  await expect(progress).toHaveText('100% done')
+  await checkbox.click()
+  await expect(progress).toHaveText('0% done')
+
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  await expect(page.locator('.preview-host').getByRole('checkbox')).toHaveAttribute('aria-checked', 'false')
+})
+
 test('checks off a checklist and shows its progress', async ({ page }) => {
   const errors = watchForErrors(page)
   await page.goto('/')

@@ -67,7 +67,7 @@ On Windows and Linux, use `Ctrl` in place of `⌘`.
 
 ## Checklists
 
-- Checklists are plain Markdown task lists: `- [ ] to do` and `- [x] done`, with `*`, `+`, or a number in place of `-`. They copy exactly as written.
+- Checklists use Markdown-style boxes: `- [ ] to do` and `- [x] done`. Zenpad also recognizes `*`, `+`, numbered markers like `1.`, and lettered markers like `a.`. They copy exactly as written.
 - `Enter` carries a checklist on to the next line, and `Enter` on an empty task ends it. `Backspace` at the start of a task removes its box.
 - Progress counts every task in the note, nested ones included. Tasks inside fenced code blocks are left out.
 

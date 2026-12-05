@@ -12,6 +12,11 @@ describe('parseTaskLine', () => {
     expect(parseTaskLine('12. [ ] step')).toMatchObject({ ordered: true, boxFrom: 4, textFrom: 8 })
   })
 
+  it('reads lettered tasks with either marker ending', () => {
+    expect(parseTaskLine('b. [x] done')).toMatchObject({ checked: true, ordered: true, boxFrom: 3, textFrom: 7 })
+    expect(parseTaskLine('  C) [ ] next')).toMatchObject({ checked: false, ordered: true, markerFrom: 2 })
+  })
+
   it('accepts an empty task', () => {
     expect(parseTaskLine('- [ ]')).toMatchObject({ textFrom: 5 })
   })
@@ -75,6 +80,11 @@ describe('toggleChecklist', () => {
 
   it('turns a checklist back into plain lines', () => {
     expect(toggleChecklist(['- [ ] milk', '', '  * [x] eggs', '3. [ ] bread', '- [ ]'])).toEqual(['milk', '', '  eggs', '3. bread', ''])
+  })
+
+  it('keeps lettered markers when toggling a checklist', () => {
+    expect(toggleChecklist(['a. First', 'B)'])).toEqual(['a. [ ] First', 'B) [ ] '])
+    expect(toggleChecklist(['a. [x] First', 'B) [ ] Second'])).toEqual(['a. First', 'B) Second'])
   })
 
   it('starts a checklist on an empty line', () => {
