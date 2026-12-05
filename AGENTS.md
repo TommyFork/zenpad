@@ -37,7 +37,7 @@ Where things live:
 
 ## Commands
 
-Requires Node 20.19+ or 22.12+ (see `engines` in `package.json`). CI uses Node 24.
+Requires Node 20.19+ or 22.12+ (see `engines` in `package.json`). CI uses Node 26.
 
 ```bash
 npm ci             # install dependencies
