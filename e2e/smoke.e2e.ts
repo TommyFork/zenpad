@@ -47,6 +47,201 @@ test('keeps what you write after a reload', async ({ page }) => {
   await expect(page.locator('.cm-content')).toContainText('Saved by the smoke test')
 })
 
+test('syncs saved edits without switching notes or reviving a stale editor', async ({ page, context }) => {
+  const editor = page.locator('.cm-content')
+  const saved = page.locator('.save-status')
+  await page.goto('/')
+  await expect(editor).toContainText('Welcome to Zenpad')
+  await page.getByRole('button', { name: 'New note' }).first().click()
+  await expect(editor.locator('.cm-placeholder')).toHaveText('Start writing…')
+
+  const other = await context.newPage()
+  const otherEditor = other.locator('.cm-content')
+  await other.goto('/')
+  await expect(otherEditor.locator('.cm-placeholder')).toHaveText('Start writing…')
+
+  await context.setOffline(true)
+  await editor.focus()
+  await page.keyboard.insertText('Shared note')
+  await expect(saved).toHaveText('Saved')
+  await expect(otherEditor).toHaveText('Shared note')
+
+  await otherEditor.press('Home')
+  await otherEditor.press('ArrowRight')
+  await editor.press('End')
+  await page.keyboard.insertText(' updated')
+  await expect(otherEditor).toHaveText('Shared note updated')
+  expect(await other.evaluate(() => getSelection()?.anchorOffset)).toBe(1)
+  await otherEditor.press('ControlOrMeta+z')
+  await expect(otherEditor).toHaveText('Shared note updated')
+
+  const cursorLine = 'Return to this line'
+  const tail = Array.from({ length: 80 }, (_, index) => `Trailing line ${index + 1}`).join('\n')
+  const removedLines = 'Line to remove from the old document\n'.repeat(80)
+  await editor.press('End')
+  await page.keyboard.insertText(`\n${removedLines}${cursorLine}\n${tail}`)
+  await expect(saved).toHaveText('Saved')
+  await expect(otherEditor).toContainText('Line to remove from the old document')
+  await other.locator('.cm-scroller').evaluate((scroller) => {
+    scroller.scrollTop = (scroller.scrollHeight - scroller.clientHeight) / 2
+  })
+  const cursorTarget = otherEditor.getByText(cursorLine, { exact: true })
+  await cursorTarget.click()
+
+  await other.getByRole('button', { name: 'New note' }).first().click()
+  await expect(otherEditor.locator('.cm-placeholder')).toHaveText('Start writing…')
+  await other.keyboard.insertText('Separate note')
+  await expect(other.locator('.save-status')).toHaveText('Saved')
+  await editor.press('ControlOrMeta+a')
+  await page.keyboard.insertText(`Shortened shared note\n${cursorLine}\n${tail}`)
+  const sharedNote = other.locator('#sidebar-section-notes').getByRole('button', { name: /^Shortened shared note/ })
+  await expect(sharedNote).toBeVisible()
+  await expect(otherEditor).toHaveText('Separate note')
+  await sharedNote.click()
+  await expect(cursorTarget).toBeInViewport()
+})
+
+test('pauses sync after five minutes hidden and catches up when visible again', async ({ page, context }) => {
+  await page.goto('/')
+  const editor = page.locator('.cm-content')
+  await expect(editor).toContainText('Welcome to Zenpad')
+  await editor.press('ControlOrMeta+a')
+  await page.keyboard.insertText('Before hiding')
+  await expect(page.locator('.save-status')).toHaveText('Saved')
+
+  const observer = await context.newPage()
+  const observingEditor = observer.locator('.cm-content')
+  await observer.goto('/')
+  await expect(observingEditor).toHaveText('Before hiding')
+  const visible = await context.newPage()
+  const visibleEditor = visible.locator('.cm-content')
+  await visible.goto('/')
+  await expect(visibleEditor).toHaveText('Before hiding')
+
+  const now = new Date()
+  await context.clock.install({ time: now })
+  await context.clock.pauseAt(new Date(now.getTime() + 1000))
+  const setHidden = (hidden: boolean) => observer.evaluate((value) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
+  const updateNote = async (body: string) => {
+    await editor.press('ControlOrMeta+a')
+    await page.keyboard.insertText(body)
+    await expect(page.locator('.save-status')).toHaveText('Saving')
+    await context.clock.runFor(150)
+    await expect(visibleEditor).toHaveText(body)
+  }
+
+  await setHidden(true)
+  await context.clock.fastForward(4 * 60 * 1000)
+  await updateNote('During the grace period')
+  await expect(observingEditor).toHaveText('During the grace period')
+
+  await context.clock.fastForward(60 * 1000)
+  await updateNote('Saved while paused')
+  await updateNote('Latest saved text')
+  await expect(observingEditor).toHaveText('During the grace period')
+  await expect(observer.locator('#sidebar-section-notes')).not.toContainText('Latest saved text')
+
+  await context.clock.resume()
+  await setHidden(false)
+  await expect(observingEditor).toHaveText('Latest saved text')
+  await expect(observer.locator('#sidebar-section-notes')).toContainText('Latest saved text')
+})
+
+for (const resolution of ['Use saved version', 'Replace saved version with my draft'] as const) {
+  test(`preserves concurrent drafts until the user chooses: ${resolution}`, async ({ page, context }) => {
+    // Headless Chromium can hide tabs as Playwright moves focus. Let only the test clocks trigger autosave.
+    await context.addInitScript(() => {
+      document.addEventListener('visibilitychange', (event) => event.stopImmediatePropagation(), { capture: true })
+    })
+    await page.goto('/')
+    const firstEditor = page.locator('.cm-content')
+    await expect(firstEditor).toContainText('Welcome to Zenpad')
+    const other = await context.newPage()
+    await other.goto('/')
+    const otherEditor = other.locator('.cm-content')
+    await expect(otherEditor).toContainText('Welcome to Zenpad')
+
+    // Pause both autosave timers so both writers start from the same saved text.
+    const now = new Date()
+    await context.clock.install({ time: now })
+    await context.clock.pauseAt(new Date(now.getTime() + 1000))
+    const writers = [
+      { page, editor: firstEditor, draft: 'Draft from first tab' },
+      { page: other, editor: otherEditor, draft: 'Draft from second tab' },
+    ]
+    for (const writer of writers) {
+      await writer.editor.press('ControlOrMeta+a')
+      await writer.page.keyboard.insertText(writer.draft)
+      await expect(writer.editor).toHaveText(writer.draft)
+    }
+
+    const conflictAlert = (tab: Page) => tab.getByRole('alert').filter({ hasText: 'autosave is paused' })
+    const unloadIsBlocked = (tab: Page) => tab.evaluate(() => {
+      const event = new Event('beforeunload', { cancelable: true })
+      return !window.dispatchEvent(event)
+    })
+    await expect(page.locator('.save-status')).toHaveText('Saving')
+    expect(await unloadIsBlocked(page)).toBe(true)
+
+    await context.clock.runFor(150)
+    await expect.poll(async () => (await conflictAlert(page).count()) + (await conflictAlert(other).count())).toBe(1)
+    const [paused, saved] = await conflictAlert(page).isVisible() ? writers : [...writers].reverse()
+    await expect(saved.page.locator('.save-status')).toHaveText('Saved')
+    expect(await unloadIsBlocked(saved.page)).toBe(false)
+    expect(await unloadIsBlocked(paused.page)).toBe(true)
+    await expect(saved.editor).toHaveText(saved.draft)
+    await expect(paused.editor).toHaveText(paused.draft)
+
+    await paused.page.getByRole('button', { name: 'New note' }).first().click()
+    await expect(paused.editor).toHaveText(paused.draft)
+    const resolve = paused.page.getByRole('button', { name: resolution })
+    if (resolution === 'Replace saved version with my draft') {
+      await saved.editor.press('End')
+      await saved.page.keyboard.insertText(' got newer')
+      await context.clock.runFor(500)
+      await expect(saved.page.locator('.save-status')).toHaveText('Saved')
+      await resolve.click()
+      // The replacement must not overwrite a version newer than the one that caused the conflict.
+      await expect(resolve).toBeVisible()
+      await expect(saved.editor).toHaveText(`${saved.draft} got newer`)
+    }
+    await resolve.click()
+    const expected = resolution === 'Use saved version' ? saved.draft : paused.draft
+    await expect(conflictAlert(paused.page)).toBeHidden()
+    await expect(paused.page.locator('.save-status')).toHaveText('Saved')
+    expect(await unloadIsBlocked(paused.page)).toBe(false)
+    await expect(paused.editor).toHaveText(expected)
+    await expect(saved.editor).toHaveText(expected)
+  })
+}
+
+test('can save a draft as a new note when the original is deleted in another tab', async ({ page, context }) => {
+  await page.goto('/')
+  await expect(page.locator('.cm-content')).toContainText('Welcome to Zenpad')
+  const other = await context.newPage()
+  await other.goto('/')
+  const editor = other.locator('.cm-content')
+  await expect(editor).toContainText('Welcome to Zenpad')
+
+  await page.getByRole('button', { name: 'Delete note', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page.locator('.cm-placeholder')).toHaveText('Start writing…')
+
+  await editor.press('ControlOrMeta+a')
+  await other.keyboard.insertText('Recovered draft')
+  await expect(other.getByRole('alert')).toContainText('deleted in another window')
+  await expect(editor).toHaveText('Recovered draft')
+  await other.getByRole('button', { name: 'Save draft as new note' }).click()
+  await expect(other.locator('.save-status')).toHaveText('Saved')
+  await expect(editor).toHaveText('Recovered draft')
+  await expect(page.locator('.cm-placeholder')).toHaveText('Start writing…')
+  await other.reload()
+  await expect(editor).toHaveText('Recovered draft')
+})
+
 test('opens a snippet by clicking its hover preview in a note', async ({ page }) => {
   const errors = watchForErrors(page)
   await page.goto('/')

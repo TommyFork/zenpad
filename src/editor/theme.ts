@@ -85,10 +85,12 @@ const zenTheme = EditorView.theme({
   '.cm-variable-brace': { color: 'var(--faint)', fontFamily: 'var(--mono-font)', fontSize: '0.8em' },
   '.cm-variable-value': { textDecoration: 'underline 1.5px var(--variable-wash-strong)', textUnderlineOffset: '0.2em' },
   '.cm-snippet-tooltip-name.cm-variable-tooltip-name': { color: 'var(--variable-ink)', fontFamily: 'var(--mono-font)' },
+  '.cm-line.cm-list-indent': { paddingLeft: 'var(--list-indent)' },
+  '.cm-list-marker': { color: 'var(--faint)' },
   // Tasks hang the box in front of the text, so wrapped lines and nested tasks line up under their text.
   '.cm-line.cm-task-line': {
     '--task-step': '1.6em',
-    paddingLeft: 'calc((var(--task-depth) + 1) * var(--task-step))',
+    paddingLeft: 'calc((var(--task-depth) + 1) * var(--task-step) + var(--list-indent, 0px))',
     textIndent: 'calc(-1 * var(--task-step))',
   },
   '.cm-task-marker': {

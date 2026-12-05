@@ -105,7 +105,6 @@ export default function App() {
   const library = useLibrary()
   const { notes, snippets, snippetBodies, referenceCounts, snippetParents } = library
   const { toast, showToast, dismissToast } = useToast()
-  const workspace = useWorkspace(library, showToast)
   const isNarrow = useMediaQuery(NARROW_SCREEN)
   const isWriting = useWritingFocus()
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -125,15 +124,18 @@ export default function App() {
     selection: editorSelection,
     replace: replaceInEditor,
     insert: insertInEditor,
+    syncText: syncEditorText,
     toggleChecklist,
     toggleComment,
   } = useEditorHandle()
+  const workspace = useWorkspace(library, showToast, syncEditorText)
   const [previewKey, setPreviewKey] = useState<string | null>(null)
   const [storagePersisted, setStoragePersisted] = useState<boolean | null>(null)
   const started = useRef(false)
 
   const sidebarVisible = isNarrow ? drawerOpen : settings.sidebarOpen
-  const { openDoc, openDocRecord, text } = workspace
+  const { openDoc, text, conflict } = workspace
+  const documentWasDeleted = conflict?.storedBody === undefined
   const openSnippet = openDoc?.kind === 'snippet' ? snippets.find((snippet) => snippet.id === openDoc.id) : undefined
   const returnToNote = notes.find((note) => note.id === workspace.returnTo?.id)
   const openKey = openDoc ? documentKey(openDoc) : null
@@ -350,7 +352,7 @@ export default function App() {
   }
 
   async function exportBackup() {
-    await workspace.flush()
+    if (!(await workspace.flush())) return
     const backup = await exportLibrary()
     downloadJson(`zenpad-backup-${new Date().toISOString().slice(0, 10)}.json`, backup)
     showToast(`Exported ${backup.notes.length} notes and ${backup.snippets.length} snippets.`)
@@ -359,7 +361,7 @@ export default function App() {
   async function importBackup() {
     const file = await pickFile('application/json,.json')
     if (!file) return
-    await workspace.flush()
+    if (!(await workspace.flush())) return
     try {
       const result = await importLibrary(await file.text())
       showToast(`Imported ${result.notes} notes and ${result.snippets} snippets.`)
@@ -602,6 +604,21 @@ export default function App() {
           onDelete={() => requestDelete()}
           onToggleFavorite={toggleFavorite}
         />
+        {conflict && (
+          <div className="save-conflict">
+            <p role="alert">
+              {documentWasDeleted
+                ? 'This document was deleted in another window. Your draft is still here.'
+                : 'This document changed in another window. Your draft is still here, and autosave is paused.'}
+            </p>
+            <button className="soft-button" onClick={workspace.useSavedVersion}>
+              {documentWasDeleted ? 'Discard draft' : 'Use saved version'}
+            </button>
+            <button className="soft-button" onClick={documentWasDeleted ? workspace.saveDraftAsNote : workspace.replaceSavedVersion}>
+              {documentWasDeleted ? 'Save draft as new note' : 'Replace saved version with my draft'}
+            </button>
+          </div>
+        )}
         <div className={`page${previewing ? ' is-previewing' : ''}`} data-kind={openDoc?.kind}>
           {openSnippet && (
             <SnippetHeader
@@ -639,7 +656,7 @@ export default function App() {
             />
           )}
         </div>
-        {openDocRecord && <StatusBar text={previewing ? expandedText : text} expandedText={expandedText} saveStatus={workspace.saveStatus} />}
+        {openDoc && <StatusBar text={previewing ? expandedText : text} expandedText={expandedText} saveStatus={workspace.saveStatus} />}
       </main>
 
       {mapOpen && <SnippetMap notes={notes} snippets={snippets} openDoc={openDoc} onOpen={open} onClose={closeMap} />}
