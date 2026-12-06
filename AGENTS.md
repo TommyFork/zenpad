@@ -46,7 +46,7 @@ npm run typecheck  # TypeScript (tsc -b, covers app, node config, and e2e)
 npm run lint       # oxlint (CI runs it with --deny-warnings)
 npm test           # unit tests (Vitest)
 npm run build      # production build in dist/
-npm run build:sample  # production build that seeds sample data on first launch (what PR previews deploy)
+npm run build:sample  # production build that seeds sample data on first launch
 npm run preview    # serve dist/ locally
 npm run test:e2e   # Playwright smoke tests of the production build (run after npm run build)
 ```
@@ -64,12 +64,11 @@ Before opening a PR, run `npm run typecheck`, `npm run lint`, `npm test`, `npm r
 - **check**: typecheck, lint with `--deny-warnings`, unit tests, and `npm audit --omit=dev --audit-level=high`.
 - **build**: production build, then the Playwright smoke tests (console errors, CSP violations, persistence across reload, offline load, snippet map).
 - **node-compat** (`main` only): unit tests and build on Node 20.19 and 22.
-- **preview** (PRs from this repo): deploys to `https://pr-<number>.zenpad.pages.dev` and comments the link on the PR. The preview is the same build made with `--mode sample`, so a fresh visit starts with sample notes and snippets; run "Add sample data" from the command palette to add them again.
 - **deploy** (`main` only): deploys the exact `dist/` the smoke tests ran against.
 
 `.github/workflows/pr-title.yml` checks PR titles (see below). `.github/workflows/claude.yml` runs Claude Code when someone mentions `@claude` on an issue or PR. Dependabot opens weekly grouped updates for npm and GitHub Actions.
 
-Deploys need a `CLOUDFLARE_API_TOKEN` secret (a Cloudflare API token with the "Cloudflare Pages: Edit" account permission) and a `CLOUDFLARE_ACCOUNT_ID` variable on the GitHub repo. Pull requests from forks skip the preview deploy, since they can't read secrets. To deploy by hand, run `npx wrangler login` once, then `npm run deploy`.
+The GitHub Actions production deploy needs a `CLOUDFLARE_API_TOKEN` secret (a Cloudflare API token with the "Cloudflare Pages: Edit" account permission) and a `CLOUDFLARE_ACCOUNT_ID` variable on the GitHub repo. To deploy by hand, run `npx wrangler login` once, then `npm run deploy`.
 
 ## Conventions
 
