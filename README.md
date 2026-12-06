@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/preview.gif" alt="Writing a note with @snippets and a $variable, previewing it with everything filled in, and opening the snippet map" width="860">
+  <img width="960" height="570" alt="zenpad-preview" src="https://github.com/user-attachments/assets/c832152a-f532-43dd-bd80-e9fbb2785d29" />
 </p>
 
 Zenpad was built for writing AI prompts, but it works for any writing where you repeat yourself. Save the text you reuse as a snippet, type `@` to drop it into any note, and copy the note with everything filled in.

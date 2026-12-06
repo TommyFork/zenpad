@@ -87,19 +87,6 @@ jobs:
           include-hidden-files: true
           retention-days: 7
 
-      # PR previews get the same build with a library of sample notes and snippets seeded on first launch.
-      - name: Build with sample data
-        if: github.event_name == 'pull_request'
-        run: npx vite build --mode sample --outDir dist-sample
-
-      - if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v7
-        with:
-          name: dist-sample
-          path: dist-sample/
-          include-hidden-files: true
-          retention-days: 7
-
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [check, node-compat, build]
@@ -128,65 +115,3 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-
-  # Preview deploys for pull requests. Each PR gets a stable alias at
-  # https://pr-<number>.zenpad.pages.dev that updates on every push, seeded with sample data.
-  # PRs from forks have no access to the secrets, so they skip this.
-  preview:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@v7.0.1
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: npm
-
-      - run: npm ci
-
-      # The smoke-tested build, rebuilt with sample data seeded on first launch (see .env.sample).
-      - uses: actions/download-artifact@v8
-        with:
-          name: dist-sample
-          path: dist/
-
-      - name: Deploy PR preview to Cloudflare
-        id: preview
-        run: |
-          npx wrangler pages deploy --branch "pr-${PR_NUMBER}" --commit-hash "${HEAD_SHA}"
-          echo "url=https://pr-${PR_NUMBER}.zenpad.pages.dev" >> "$GITHUB_OUTPUT"
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-
-      - name: Comment preview URL on the PR
-        if: steps.preview.outcome == 'success'
-        uses: actions/github-script@v9
-        env:
-          PREVIEW_URL: ${{ steps.preview.outputs.url }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        with:
-          script: |
-            const marker = '<!-- zenpad-preview -->';
-            const body = [
-              marker,
-              `**Preview deployed:** ${process.env.PREVIEW_URL}`,
-              '',
-              `Built from ${process.env.HEAD_SHA.slice(0, 7)}.`,
-            ].join('\n');
-            const { owner, repo } = context.repo;
-            const issue_number = context.issue.number;
-            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
-            const existing = comments.find((c) => c.user.type === 'Bot' && c.body.includes(marker));
-            if (existing) {
-              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
-            } else {
-              await github.rest.issues.createComment({ owner, repo, issue_number, body });
-            }
