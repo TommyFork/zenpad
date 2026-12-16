@@ -26,7 +26,7 @@ export function timeLeft(note: Note, now: number) {
   return Math.min((note.ttlDays ?? 0) * DAY, expiresAt(note) - now)
 }
 
-export const presets = new Map([[1, '24 hours'], [7, '7 days'], [14, '2 weeks'], [30, '30 days'], [90, '90 days'], [0, 'Keep forever']])
+export const presets = new Map([[1, '24 hours'], [7, '7 days'], [14, '14 days'], [30, '30 days'], [90, '90 days'], [0, 'Keep forever']])
 
 export function duration(days: number) {
   return presets.get(days) ?? days + ' days'

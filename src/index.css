@@ -2198,7 +2198,7 @@ kbd {
 .duration-popup {
   position: absolute;
   bottom: calc(100% + 8px);
-  left: 0;
+  right: 0;
   width: min(336px, 92vw);
   max-height: calc(100dvh - 100px);
   overflow: auto;
@@ -2350,6 +2350,7 @@ kbd {
 
 @media (max-width: 760px) {
   .duration-popup {
+    right: auto;
     left: 50%;
     transform: translateX(-50%);
   }

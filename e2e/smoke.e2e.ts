@@ -588,7 +588,7 @@ test('expires a two-week note and restores it with a fresh timer', async ({ page
   await page.getByRole('button', { name: 'Keep forever' }).click()
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('button', { name: /Note expiration/ }).click()
-  await page.getByRole('button', { name: '2 weeks' }).click()
+  await page.getByRole('button', { name: '14 days' }).click()
   await page.getByRole('button', { name: 'Close settings' }).click()
   await page.getByRole('button', { name: 'New note' }).first().click()
   await expect(lifespan).toHaveText('14d left')
@@ -678,4 +678,22 @@ test('shows a live sidebar countdown for custom lifespans', async ({ page }) => 
   await expect(page.locator('.note-countdown')).toHaveText('3d')
   await page.clock.fastForward('01:01:00')
   await expect(page.locator('.note-countdown')).toHaveText(/2d 22h/)
+})
+
+test('keeps the lifespan picker fully visible on a blank note', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('.cm-content')).toContainText('Welcome to Zenpad')
+  await page.getByRole('button', { name: 'New note' }).first().click()
+  await expect(page.locator('.statusbar')).toContainText('0 words')
+  const trigger = page.getByRole('button', { name: 'Note lifespan' })
+  await trigger.click()
+  await page.getByRole('button', { name: '24 hours' }).click()
+  await expect(trigger).toHaveText('1d left')
+  await trigger.click()
+  const picker = page.getByRole('group', { name: 'Change lifespan' })
+  for (const width of [1280, 761, 760, 360]) {
+    await page.setViewportSize({ width, height: 720 })
+    await expect(picker).toBeInViewport({ ratio: 1 })
+    await expect(picker.getByRole('button', { name: '14 days' })).toBeInViewport({ ratio: 1 })
+  }
 })

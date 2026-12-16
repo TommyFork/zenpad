@@ -74,7 +74,7 @@ On Windows and Linux, use `Ctrl` in place of `⌘`.
 
 ## Note expiration
 
-New notes expire 30 days after the last edit. In **Settings → Note expiration**, choose 24 hours, 7 days, 2 weeks, 30 days, 90 days, a custom number of days, or **Keep forever**. The default only affects new notes. The sidebar shows the time left on each expiring note. Use the clock in the status bar to change an individual note and start its timer today. Reading or favoriting a note leaves its timer alone.
+New notes expire 30 days after the last edit. In **Settings → Note expiration**, choose 24 hours, 7 days, 14 days, 30 days, 90 days, a custom number of days, or **Keep forever**. The default only affects new notes. The sidebar shows the time left on each expiring note. Use the clock in the status bar to change an individual note and start its timer today. Reading or favoriting a note leaves its timer alone.
 
 Existing notes stay forever unless you opt in. In Settings, start their timers today or count from the last edit. Review the list of notes that would expire immediately before applying.
 
