@@ -4,17 +4,20 @@ on:
   push:
     branches: [main]
   pull_request:
+  pull_request_target:
+    types: [closed]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  # Superseded PR runs are cancelled, but runs on main are left to finish so a deploy is never cut off mid-way.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Cleanup on close waits for any in-flight preview deploy.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
+    if: github.event_name != 'pull_request_target'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -55,6 +58,7 @@ jobs:
       - run: npm run build
 
   build:
+    if: github.event_name != 'pull_request_target'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -124,6 +128,12 @@ jobs:
       github.event.pull_request.user.login != 'dependabot[bot]'
     needs: [check, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+      deployment-id: ${{ steps.deploy.outputs.deployment-id }}
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -140,10 +150,135 @@ jobs:
           path: dist/
 
       - name: Deploy PR preview to Cloudflare Pages
+        id: deploy
         run: |
+          state_and_head=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '[.state, .head.sha] | join(" ")')
+          if [[ "$state_and_head" != "open $PR_HEAD_SHA" ]]; then
+            echo 'Skipping preview: PR is closed or its head has changed.'
+            exit 0
+          fi
+          export WRANGLER_OUTPUT_FILE_PATH="${RUNNER_TEMP}/zenpad-preview.jsonl"
           npx wrangler pages deploy --branch "pr-${PR_NUMBER}" --commit-hash "${GITHUB_SHA}"
-          printf '[Open Zenpad preview](https://pr-%s.zenpad.pages.dev)\n' "$PR_NUMBER" >> "$GITHUB_STEP_SUMMARY"
+          deployment_id=$(jq -ers 'map(select(.type == "pages-deploy" and .pages_project == "zenpad")) | last | .deployment_id | strings | select(test("^[0-9a-f-]{36}$"))' "$WRANGLER_OUTPUT_FILE_PATH")
+          preview_url="https://pr-${PR_NUMBER}.zenpad.pages.dev"
+          printf 'deployment-id=%s\nurl=%s\n' "$deployment_id" "$preview_url" >> "$GITHUB_OUTPUT"
+          printf '[Open Zenpad preview](%s)\n' "$preview_url" >> "$GITHUB_STEP_SUMMARY"
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+
+  preview-comment:
+    needs: preview
+    if: needs.preview.outputs.url != ''
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Post or update the PR preview link
+        uses: actions/github-script@v9
+        env:
+          PREVIEW_URL: ${{ needs.preview.outputs.url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        with:
+          script: |
+            const marker = '<!-- zenpad-preview -->';
+            const body = [
+              marker,
+              `[Open Zenpad preview](${process.env.PREVIEW_URL})`,
+              '',
+              `PR commit: \`${process.env.HEAD_SHA.slice(0, 7)}\``,
+            ].join('\n');
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const existing = comments.find((comment) =>
+              comment.user?.login === 'github-actions[bot]' && comment.body?.startsWith(marker)
+            );
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+
+  preview-cleanup:
+    needs: preview
+    if: >-
+      !cancelled() &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      (github.event_name == 'pull_request_target' || (needs.preview.result == 'success' && needs.preview.outputs.deployment-id != ''))
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Delete stale Cloudflare Pages previews
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_ACTION: ${{ github.event.action }}
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_ID: ${{ needs.preview.outputs.deployment-id }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [[ "$PR_ACTION" == 'closed' ]]; then
+            state=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq .state)
+            if [[ "$state" != 'closed' ]]; then
+              echo 'Skipping cleanup: PR is no longer closed.'
+              exit 0
+            fi
+          fi
+          node --input-type=module <<'JS'
+          const { PR_NUMBER, PR_ACTION, DEPLOYMENT_ID, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID } = process.env;
+          if (!/^[1-9]\d*$/.test(PR_NUMBER) || !CLOUDFLARE_ACCOUNT_ID || !CLOUDFLARE_API_TOKEN) {
+            throw new Error('Missing PR number or Cloudflare credentials');
+          }
+          const branch = `pr-${PR_NUMBER}`;
+          const previewUrl = `https://${branch}.zenpad.pages.dev`;
+          const deploymentsUrl = `https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/zenpad/deployments`;
+          const closed = PR_ACTION === 'closed';
+
+          async function requestCloudflare(method, url) {
+            const response = await fetch(url, {
+              method,
+              headers: { Authorization: `Bearer ${CLOUDFLARE_API_TOKEN}` },
+            });
+            if (method === 'DELETE' && response.status === 404) return;
+            const result = await response.json();
+            if (!response.ok || !result.success) {
+              throw new Error(`Cloudflare ${method} failed (${response.status}): ${JSON.stringify(result.errors)}`);
+            }
+            return result;
+          }
+
+          async function listBranchPreviews() {
+            const previews = [];
+            for (let page = 1, totalPages = 1; page <= totalPages; page++) {
+              const response = await requestCloudflare('GET', `${deploymentsUrl}?env=preview&per_page=25&page=${page}`);
+              totalPages = response.result_info?.total_pages ?? 1;
+              previews.push(...response.result.filter((deployment) =>
+                deployment.environment === 'preview' && deployment.deployment_trigger?.metadata?.branch === branch
+              ));
+            }
+            return previews;
+          }
+
+          const previews = await listBranchPreviews();
+          const current = previews.find((deployment) =>
+            deployment.id === DEPLOYMENT_ID &&
+            deployment.aliases?.includes(previewUrl) &&
+            deployment.latest_stage?.name === 'deploy' && deployment.latest_stage?.status === 'success'
+          );
+          if (!closed && !current) {
+            throw new Error(`Not deleting previews: ${previewUrl} does not point to the successful build from this run`);
+          }
+
+          const stale = closed ? previews : previews.filter((deployment) => deployment.id !== current.id);
+          for (const deployment of stale) {
+            const force = closed ? '?force=true' : '';
+            await requestCloudflare('DELETE', `${deploymentsUrl}/${deployment.id}${force}`);
+          }
+          console.log(`Cleaned up ${stale.length} preview deployments for ${branch}`);
+          JS
