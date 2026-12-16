@@ -1,106 +1,155 @@
-import { useState } from 'react'
-import type { Note } from '../lib/db'
-import { cleanupAt, TRASH_DURATION, DAY, expiresAt, remaining, validDays } from '../lib/expiration'
-import { recoverNote, setLifespan } from '../lib/library'
+import { useEffect, useRef, useState } from 'react'
+import type { DeletedItem, Note } from '../lib/db'
+import { countdown, DAY, presets, expiresAt, timeLeft, TRASH_DURATION } from '../lib/expiration'
+import { recoverItem, setLifespan } from '../lib/library'
 import { noteTitle } from '../lib/notes'
 import { Icon } from './Icon'
 
-const presets = new Map([[1, '24 hours'], [7, '7 days'], [14, '2 weeks'], [30, '30 days'], [90, '90 days'], [0, 'Keep forever']])
-
 interface Props {
   days: number
-  now: number
   onChange: (days: number) => void
 }
 
-export function Lifespan({ days, now, note, onChange }: Props & { note?: Note }) {
-  const left = note && days ? Math.min(days * DAY, expiresAt(note) - now) : Infinity
-  const label = note ? 'Note lifespan' : 'Default note lifespan'
-  function choose(value: string) {
-    if (value !== 'custom') return onChange(Number(value))
-    const input = window.prompt('Lifespan in days (1–36500)', String(days || 30))
-    if (input === null) return
-    const custom = Number(input)
-    if (validDays(custom) && custom > 0) onChange(custom)
-    else window.alert('Enter a whole number from 1 to 36500.')
-  }
-
+function Choices({ days, onChange }: Props) {
+  const [custom, setCustom] = useState(!presets.has(days))
+  const [value, setValue] = useState(String(days || 30))
   return (
-    <label className={note ? 'lifespan' : 'setting-row'} data-soon={left <= DAY}>
-      {note ? (
-        <>
-          <Icon name="clock" size={14} />
-          {days ? 'Expires ' + remaining(left) : 'Keep forever'}
-        </>
-      ) : <span className="setting-label">{label}</span>}
-      <select aria-label={label} value={days} onChange={(event) => choose(event.target.value)}
-        title={note && days ? 'Expires ' + new Date(expiresAt(note)).toLocaleString() + ' unless edited' : label}>
-        {[...presets].map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-        {!presets.has(days) && <option value={days}>{days} days</option>}
-        <option value="custom">Custom…</option>
-      </select>
-    </label>
+    <>
+      <div className="duration-grid">
+        {[...presets].map(([value, name]) => (
+          <button key={value} aria-pressed={value === days} onClick={() => {
+            setCustom(false)
+            onChange(value)
+          }}>{name}</button>
+        ))}
+      </div>
+      {custom ? (
+        <form className="custom-days" onSubmit={(event) => {
+          event.preventDefault()
+          onChange(Number(value))
+        }}>
+          <input aria-label="Custom days" autoFocus type="number" required min="1" max="36500"
+            value={value} onChange={(event) => setValue(event.target.value)} />
+          days
+          <button className="soft-button">Apply</button>
+        </form>
+      ) : (
+        <button className="duration-custom" onClick={() => setCustom(true)}>Custom duration <Icon name="chevron" size={14} /></button>
+      )}
+    </>
   )
 }
 
-export function ExpirationSettings({ days, now, onChange, notes, trash }: Props & { notes: Note[]; trash: Note[] }) {
+export function Lifespan({ days, now, note, onChange }: Props & { note: Note; now: number }) {
+  const [open, setOpen] = useState(false)
+  const container = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const left = timeLeft(note, now)
+  function close() {
+    setOpen(false)
+    trigger.current?.focus()
+  }
+  useEffect(() => {
+    if (!open) return
+    function outside(event: PointerEvent) {
+      if (!container.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [open])
+
+  return (
+    <div ref={container} onKeyDown={(event) => {
+      if (open && event.key === 'Escape') {
+        event.stopPropagation()
+        close()
+      }
+    }} onBlur={(event) => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+    }}>
+      <button ref={trigger} className="lifespan" data-soon={days > 0 && left <= DAY}
+        aria-expanded={open} aria-label="Note lifespan" onClick={() => setOpen(!open)}
+        title={days ? 'Expires ' + new Date(expiresAt(note)).toLocaleString() : 'Keep forever'}>
+        <Icon name="clock" size={14} />
+        {days ? countdown(left) + ' left' : 'Keep forever'}
+      </button>
+      {open && (
+        <div className="duration-popup" role="group" aria-label="Change lifespan">
+          <strong>Note lifespan</strong>
+          <p className="settings-note">{days ? 'Expires ' + new Date(expiresAt(note)).toLocaleString(undefined, {
+            month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+          }) + ' unless edited' : 'This note won’t expire.'}</p>
+          <Choices days={days} onChange={(value) => {
+            onChange(value)
+            close()
+          }} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function ExpirationSettings({ days, now, onChange, notes }: Props & { notes: Note[]; now: number }) {
   const [mode, setMode] = useState('keep')
   const [error, setError] = useState(false)
   const legacy = notes.filter((note) => note.ttlDays === undefined)
   const due = mode === 'edited' && days ? legacy.filter((note) => note.updatedAt + days * DAY <= now) : []
 
-  async function run(action: Promise<unknown>) {
-    setError(false)
-    try {
-      await action
-    } catch {
-      setError(true)
-    }
-  }
-
   return (
-    <div className="settings-section">
-      <h3>Note expiration</h3>
-      <Lifespan days={days} now={now} onChange={(value) => {
+    <>
+      <strong>Default for new notes</strong>
+      <p className="settings-note">Edits restart the countdown. Use the clock on a note to change its lifespan.</p>
+      <Choices days={days} onChange={(value) => {
         setMode('keep')
         onChange(value)
       }} />
-      <p className="settings-note">Applies to new notes. Edits restart the timer. Use the clock on a note to change its lifespan.</p>
       {legacy.length > 0 && (
-        <div className="legacy-notes">
-          <label className="setting-row">
-            <span className="setting-label">Existing notes ({legacy.length})</span>
-            <select value={mode} onChange={(event) => setMode(event.target.value)}>
-              <option value="keep">Keep forever</option>
-              {days > 0 && <option value="today">Start today</option>}
-              {days > 0 && <option value="edited">From last edit</option>}
-            </select>
-          </label>
+        <div className="settings-section legacy-notes">
+          <h3>Existing notes ({legacy.length})</h3>
+          {['keep', 'today', 'edited'].slice(0, days ? 3 : 1).map((option) => (
+            <button key={option} className="settings-link" aria-pressed={mode === option} onClick={() => setMode(option)}>
+              {option === 'keep' ? 'Keep forever' : option === 'today' ? 'Start today' : 'From last edit'}
+              {mode === option && <Icon name="check" size={16} />}
+            </button>
+          ))}
           {due.length > 0 && (
             <details open>
-              <summary>{due.length} will move to Trash immediately</summary>
+              <summary>{due.length} will move to Recently Deleted immediately</summary>
               <ul>{due.map((note) => <li key={note.id}>{noteTitle(note.body)}</li>)}</ul>
             </details>
           )}
-          <button className="soft-button" onClick={() => void run(setLifespan(
+          <button className="soft-button" onClick={() => void setLifespan(
             legacy.map((note) => note.id), mode === 'keep' ? 0 : days, mode === 'edited' ? 'edited' : 'today',
-          ))}>Apply to existing notes</button>
+          ).catch(() => setError(true))}>Apply to existing notes</button>
+          {error && <p role="alert">Couldn’t update notes. Please try again.</p>}
         </div>
       )}
-      <details className="note-trash" open={trash.length > 0}>
-        <summary>Trash ({trash.length})</summary>
-        <p className="settings-note">Expired notes stay here for 30 days. Restoring restarts the timer.</p>
-        {trash.map((note) => (
-          <div className="setting-row" key={note.id}>
-            <div>
-              {noteTitle(note.body)}
-              <div className="settings-note">Deletes {remaining(Math.min(TRASH_DURATION, cleanupAt(note) - now))}</div>
+    </>
+  )
+}
+
+export function RecentlyDeleted({ trash, now }: { trash: DeletedItem[]; now: number }) {
+  const [error, setError] = useState('')
+  return (
+    <div className="recently-deleted">
+      <p className="settings-note">Deleted notes, snippets and expired notes stay here for 30 days. Restoring a note restarts its countdown.</p>
+      {!trash.length && <p className="deleted-empty">Nothing recently deleted</p>}
+      {error && <p role="alert">{error}</p>}
+      {trash.map((entry) => (
+        <div className="deleted-row" key={entry.key}>
+          <Icon name={entry.kind === 'note' ? 'note' : 'at'} size={16} />
+          <div>
+            <div className="deleted-title">{entry.kind === 'note' ? noteTitle(entry.item.body) : '@' + entry.item.name}</div>
+            <div className="settings-note">
+              {entry.kind === 'note' && entry.expired ? 'Expired' : 'Deleted'} · {countdown(TRASH_DURATION - Math.max(0, now - entry.deletedAt))} left
             </div>
-            <button className="soft-button" onClick={() => void run(recoverNote(note.id))}>Restore</button>
           </div>
-        ))}
-      </details>
-      {error && <p role="alert">Couldn’t update notes. Please try again.</p>}
+          <button className="soft-button" onClick={() => {
+            setError('')
+            void recoverItem(entry.key).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : 'Couldn’t restore item.'))
+          }}>Restore</button>
+        </div>
+      ))}
     </div>
   )
 }

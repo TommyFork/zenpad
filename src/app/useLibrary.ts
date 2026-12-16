@@ -1,9 +1,10 @@
 import { liveQuery } from 'dexie'
 import { useObservable } from 'dexie-react-hooks'
 import { useEffect, useMemo, useState } from 'react'
-import { db, type Note, type Snippet } from '../lib/db'
+import { db, type DeletedItem, type Note, type Snippet } from '../lib/db'
 import { countSnippetReferences, snippetParents } from '../lib/snippets'
 
+const NO_TRASH: DeletedItem[] = []
 const NO_NOTES: Note[] = []
 const NO_SNIPPETS: Snippet[] = []
 const HIDDEN_SYNC_GRACE_MS = 5 * 60 * 1000
@@ -39,11 +40,12 @@ function useLibrarySyncPaused() {
 
 export function useLibrary() {
   const paused = useLibrarySyncPaused()
-  const records = useObservable<Note[]>(() => paused ? pausedQuery : liveQuery(queryNotes), [paused])
+  const notes = useObservable<Note[]>(() => paused ? pausedQuery : liveQuery(queryNotes), [paused])
   const snippets = useObservable<Snippet[]>(() => paused ? pausedQuery : liveQuery(querySnippets), [paused])
 
-  const notes = useMemo(() => records?.filter((note) => note.trashedAt === undefined), [records])
-  const trash = useMemo(() => records?.filter((note) => note.trashedAt !== undefined) ?? NO_NOTES, [records])
+  const trash = useObservable<DeletedItem[]>(
+    () => paused ? pausedQuery : liveQuery(() => db.deleted.orderBy('deletedAt').reverse().toArray()), [paused],
+  ) ?? NO_TRASH
   const snippetBodies = useMemo(
     () => new Map((snippets ?? NO_SNIPPETS).map((snippet) => [snippet.name, snippet.body])),
     [snippets],

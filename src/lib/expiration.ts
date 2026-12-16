@@ -13,12 +13,21 @@ export function expiresAt(note: Note): number {
     : Infinity
 }
 
-export function cleanupAt(note: Note): number {
-  return note.trashedAt === undefined ? expiresAt(note) : note.trashedAt + TRASH_DURATION
+export function countdown(ms: number): string {
+  if (ms <= 0) return 'now'
+  const minutes = Math.ceil(ms / 60000)
+  if (minutes < 60) return minutes + 'm'
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return hours + 'h' + (minutes % 60 ? ' ' + minutes % 60 + 'm' : '')
+  return Math.floor(hours / 24) + 'd' + (hours % 24 ? ' ' + hours % 24 + 'h' : '')
 }
 
-export function remaining(ms: number): string {
-  if (ms <= 0) return 'now'
-  const [unit, size] = ms > DAY ? ['d', DAY] : ms > DAY / 24 ? ['h', DAY / 24] : ['m', 60000]
-  return 'in ' + Math.ceil(ms / size) + unit
+export function timeLeft(note: Note, now: number) {
+  return Math.min((note.ttlDays ?? 0) * DAY, expiresAt(note) - now)
+}
+
+export const presets = new Map([[1, '24 hours'], [7, '7 days'], [14, '2 weeks'], [30, '30 days'], [90, '90 days'], [0, 'Keep forever']])
+
+export function duration(days: number) {
+  return presets.get(days) ?? days + ' days'
 }

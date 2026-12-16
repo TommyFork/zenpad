@@ -9,8 +9,7 @@ import {
   isSnippetNameTaken,
   readDocumentBody,
   renameSnippet,
-  restoreNote,
-  restoreSnippet,
+  recoverItem,
   uniqueSnippetName,
 } from '../lib/library'
 import { readLastOpened, writeLastOpened } from '../lib/settings'
@@ -160,7 +159,7 @@ export function useWorkspace(
   }
 
   const openMostRecentNote = useCallback(async (except?: string) => {
-    const recent = (await db.notes.orderBy('updatedAt').reverse().toArray()).find((note) => note.trashedAt === undefined && note.id !== except)
+    const recent = (await db.notes.orderBy('updatedAt').reverse().toArray()).find((note) => note.id !== except)
     const note = recent ?? (await createNote('', noteDays))
     await openDocument({ kind: 'note', id: note.id })
   }, [noteDays, openDocument])
@@ -208,9 +207,9 @@ export function useWorkspace(
       showToast('Note deleted.', {
         label: 'Undo',
         run: () =>
-          void restoreNote(note).then(() => {
-            if (wasOpen) return openDocument({ kind: 'note', id: note.id })
-          }),
+          void recoverItem(note.key).then((id) => {
+            if (wasOpen) return openDocument({ kind: 'note', id })
+          }).catch((error) => showToast(errorMessage(error))),
       })
       return
     }
@@ -223,9 +222,9 @@ export function useWorkspace(
     showToast(`Deleted @${snippet.name}.`, {
       label: 'Undo',
       run: () =>
-        void restoreSnippet(snippet).then(() => {
-          if (wasOpen) return openDocument({ kind: 'snippet', id: snippet.id })
-        }),
+        void recoverItem(snippet.key).then((id) => {
+          if (wasOpen) return openDocument({ kind: 'snippet', id })
+        }).catch((error) => showToast(errorMessage(error))),
     })
   }
 

@@ -1,3 +1,4 @@
+import { countdown, DAY, timeLeft } from '../lib/expiration'
 import { useMemo, type CSSProperties, type ReactNode } from 'react'
 import { isSameDocument, type DocumentRef } from '../app/documents'
 import { MOD_LABEL } from '../app/keys'
@@ -149,6 +150,7 @@ export function Sidebar({
         {list.map((note) => {
           const doc: DocumentRef = { kind: 'note', id: note.id }
           const preview = notePreview(note.body)
+          const left = timeLeft(note, now)
           const tasks = taskProgress(note.body)
           return (
             <li key={note.id} className="doc-row">
@@ -162,22 +164,29 @@ export function Sidebar({
                     <span className={note.body.trim() ? 'doc-title' : 'doc-title is-empty'}>{noteTitle(note.body)}</span>
                     <time className="doc-time">{formatRelativeTime(note.updatedAt, now)}</time>
                   </span>
-                  {(preview || tasks) && (
-                    <span className="doc-preview">
-                      {tasks && (
-                        <span
-                          className={tasks.done === tasks.total ? 'doc-progress is-complete' : 'doc-progress'}
-                          role="img"
-                          aria-label={progressLabel(tasks)}
-                          title={progressLabel(tasks)}
-                        >
-                          <ProgressRing progress={tasks} size={13} />
-                          <span aria-hidden="true">
-                            {tasks.done}/{tasks.total}
+                  {(preview || tasks || !!note.ttlDays) && (
+                    <span className="note-summary">
+                      <span className="doc-preview">
+                        {tasks && (
+                          <span
+                            className={tasks.done === tasks.total ? 'doc-progress is-complete' : 'doc-progress'}
+                            role="img"
+                            aria-label={progressLabel(tasks)}
+                            title={progressLabel(tasks)}
+                          >
+                            <ProgressRing progress={tasks} size={13} />
+                            <span aria-hidden="true">
+                              {tasks.done}/{tasks.total}
+                            </span>
                           </span>
+                        )}
+                        {preview}
+                      </span>
+                      {!!note.ttlDays && (
+                        <span className="note-countdown" data-soon={left <= DAY} title={'Expires in ' + countdown(left)}>
+                          <Icon name="clock" size={12} /> {countdown(left)}
                         </span>
                       )}
-                      {preview}
                     </span>
                   )}
                 </button>

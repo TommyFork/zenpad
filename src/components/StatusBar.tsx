@@ -32,7 +32,7 @@ export function StatusBar({ note, now, onError, text, expandedText, saveStatus }
   const tasks = taskProgress(text)
   return (
     <footer className="statusbar" aria-live="polite">
-      {note && <Lifespan note={note} now={now} days={note.ttlDays ?? 0}
+      {note && <Lifespan key={note.id} note={note} now={now} days={note.ttlDays ?? 0}
         onChange={(days) => void setLifespan([note.id], days, 'single').catch(onError)} />}
       {tasks && (
         <>
