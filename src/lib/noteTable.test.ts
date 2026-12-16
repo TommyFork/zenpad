@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Note } from './db'
-import { filterRows, noteRows, pruneSelection, selectionState, sortRows, toggleAll, toggleRange } from './noteTable'
+import { activeFilterCount, applyFilters, filterRows, matchesAge, NO_FILTERS, noteRows, pruneSelection, selectionState, sortRows, toggleAll, toggleRange, type NoteFilters } from './noteTable'
 
 const DAY = 86_400_000
 
@@ -80,5 +80,66 @@ describe('selection', () => {
 
   it('drops notes that no longer exist', () => {
     expect([...pruneSelection(new Set(['a', 'gone']), notes)]).toEqual(['a'])
+  })
+})
+
+describe('applyFilters', () => {
+  // Noon, so "today" and the rolling windows don't depend on when the test runs.
+  const now = new Date(2026, 5, 15, 12).getTime()
+  const make = (id: string, body: string, fields: Partial<Note> = {}): Note => ({ id, body, createdAt: now, updatedAt: now, ttlDays: 0, ...fields })
+  const rows = noteRows([
+    make('fav', 'Starred', { favorite: true, createdAt: now - 40 * DAY }),
+    make('old', 'Old note', { createdAt: now - 60 * DAY, updatedAt: now - 45 * DAY }),
+    make('week', 'Uses @tone', { createdAt: now - 3 * DAY, updatedAt: now - 3 * DAY, ttlDays: 7 }),
+    make('soon', '- [ ] one\n- [x] two', { createdAt: now - 2 * DAY, updatedAt: now - 6.5 * DAY, ttlDays: 7 }),
+    make('done', '- [x] all done', { createdAt: now - 20 * DAY, updatedAt: now - 20 * DAY, ttlDays: 30 }),
+    make('blank', '  \n'),
+  ])
+  const ids = (filters: Partial<NoteFilters>) => applyFilters(rows, { ...NO_FILTERS, ...filters }, now).map((row) => row.note.id)
+
+  it('keeps every note with no filters', () => {
+    expect(ids({})).toHaveLength(6)
+    expect(activeFilterCount(NO_FILTERS)).toBe(0)
+    expect(activeFilterCount({ ...NO_FILTERS, favorite: 'favorites', content: 'empty' })).toBe(2)
+  })
+
+  it('filters by favorite', () => {
+    expect(ids({ favorite: 'favorites' })).toEqual(['fav'])
+    expect(ids({ favorite: 'others' })).not.toContain('fav')
+  })
+
+  it('filters by when a note was created or edited', () => {
+    expect(ids({ created: 'today' })).toEqual(['blank'])
+    expect(ids({ created: 'week' })).toEqual(['week', 'soon', 'blank'])
+    expect(ids({ created: 'older' })).toEqual(['fav', 'old'])
+    expect(ids({ edited: 'month' })).toEqual(['fav', 'week', 'soon', 'done', 'blank'])
+    expect(ids({ edited: 'older' })).toEqual(['old'])
+  })
+
+  it('filters by expiry', () => {
+    expect(ids({ expires: 'day' })).toEqual(['soon'])
+    expect(ids({ expires: 'week' })).toEqual(['week', 'soon'])
+    expect(ids({ expires: 'expiring' })).toEqual(['week', 'soon', 'done'])
+    expect(ids({ expires: 'never' })).toEqual(['fav', 'old', 'blank'])
+  })
+
+  it('filters by what a note contains', () => {
+    expect(ids({ content: 'snippets' })).toEqual(['week'])
+    expect(ids({ content: 'checklist' })).toEqual(['soon', 'done'])
+    expect(ids({ content: 'open-tasks' })).toEqual(['soon'])
+    expect(ids({ content: 'done-tasks' })).toEqual(['done'])
+    expect(ids({ content: 'empty' })).toEqual(['blank'])
+  })
+
+  it('combines filters', () => {
+    expect(ids({ expires: 'expiring', content: 'checklist', edited: 'week' })).toEqual(['soon'])
+  })
+})
+
+describe('matchesAge', () => {
+  it('treats today as the calendar day', () => {
+    const now = new Date(2026, 5, 15, 0, 30).getTime()
+    expect(matchesAge(now - 20 * 60_000, 'today', now)).toBe(true)
+    expect(matchesAge(now - 40 * 60_000, 'today', now)).toBe(false)
   })
 })

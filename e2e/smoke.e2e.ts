@@ -609,5 +609,11 @@ test('selects notes in settings and deletes them together with one undo', async 
 
   await page.getByRole('button', { name: 'Undo' }).click()
   await expect(table.getByRole('row')).toHaveCount(3)
+
+  // Filters narrow the table, and clearing them also clears the search.
+  await page.getByRole('combobox', { name: 'Favorite filter' }).selectOption('favorites')
+  await expect(page.getByText('No notes match these filters')).toBeVisible()
+  await page.getByRole('button', { name: 'Clear filters' }).click()
+  await expect(table.getByRole('row')).toHaveCount(4)
   expect(errors).toEqual([])
 })

@@ -2579,3 +2579,107 @@ kbd {
     display: none;
   }
 }
+
+.note-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 12.5px;
+}
+
+.filter-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px 5px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.filter-chip:focus-within {
+  border-color: var(--accent);
+}
+
+.filter-chip[data-active='true'] {
+  background: var(--accent-wash);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.filter-chip select {
+  appearance: none;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  padding-right: 14px;
+  cursor: pointer;
+  /* Fit the chosen option rather than the longest one, where supported. */
+  field-sizing: content;
+  /* A small chevron drawn with gradients, so no image asset is needed. */
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 5px center, right 1px center;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+}
+
+.filter-chip[data-active='true'] select {
+  color: var(--accent-ink);
+}
+
+.filter-chip select option {
+  color: var(--ink);
+  background: var(--surface-raised);
+}
+
+@media (hover: hover) {
+  .filter-chip:hover {
+    background: var(--accent-wash);
+  }
+}
+
+.filter-clear {
+  padding: 5px 8px;
+  border-radius: 8px;
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 500;
+}
+
+.filter-clear:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.filter-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bulk-hidden {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.notes-table .col-createdAt {
+  text-align: right;
+}
+
+.notes-table th.col-createdAt button {
+  justify-content: flex-end;
+}
+
+@media (max-width: 700px) {
+  .notes-table .col-createdAt {
+    display: none;
+  }
+}

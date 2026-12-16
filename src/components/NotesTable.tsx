@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Note } from '../lib/db'
 import { countdown, presets, timeLeft } from '../lib/expiration'
 import { setLifespan, setNotesFavorite } from '../lib/library'
-import { filterRows, noteRows, pruneSelection, selectionState, sortRows, toggleAll, toggleRange, type NoteSortKey, type SortDirection } from '../lib/noteTable'
+import {
+  activeFilterCount, applyFilters, filterRows, NO_FILTERS, noteRows, pruneSelection, selectionState, sortRows, toggleAll, toggleRange,
+  type NoteFilters, type NoteSortKey, type SortDirection,
+} from '../lib/noteTable'
 import { formatRelativeTime } from '../lib/time'
 import { Icon } from './Icon'
 
@@ -16,8 +19,28 @@ interface NotesTableProps {
 const COLUMNS: { key: NoteSortKey; label: string; first: SortDirection }[] = [
   { key: 'title', label: 'Title', first: 'asc' },
   { key: 'words', label: 'Words', first: 'desc' },
+  { key: 'createdAt', label: 'Created', first: 'desc' },
   { key: 'updatedAt', label: 'Edited', first: 'desc' },
   { key: 'expires', label: 'Expires', first: 'asc' },
+]
+
+const AGES = [
+  ['any', 'Any time'], ['today', 'Today'], ['week', 'Past 7 days'], ['month', 'Past 30 days'], ['older', 'Over 30 days ago'],
+] as const
+
+// Each filter is a menu; the first option means "no filter" and doubles as the menu's label.
+const FILTERS: { key: keyof NoteFilters; label: string; options: readonly (readonly [string, string])[] }[] = [
+  { key: 'favorite', label: 'Favorite', options: [['any', 'Any'], ['favorites', 'Favorites'], ['others', 'Not favorites']] },
+  { key: 'created', label: 'Created', options: AGES },
+  { key: 'edited', label: 'Edited', options: AGES },
+  {
+    key: 'expires', label: 'Expires',
+    options: [['any', 'Any'], ['day', 'Within 24 hours'], ['week', 'Within 7 days'], ['expiring', 'Has a lifespan'], ['never', 'Kept forever']],
+  },
+  {
+    key: 'content', label: 'Contains',
+    options: [['any', 'Anything'], ['snippets', '@snippets'], ['checklist', 'A checklist'], ['open-tasks', 'Unfinished tasks'], ['done-tasks', 'Finished checklist'], ['empty', 'Nothing (empty)']],
+  },
 ]
 
 function plural(count: number, word: string) {
@@ -26,6 +49,7 @@ function plural(count: number, word: string) {
 
 export function NotesTable({ notes, now, onOpen, onDelete }: NotesTableProps) {
   const [query, setQuery] = useState('')
+  const [filters, setFilters] = useState<NoteFilters>(NO_FILTERS)
   const [sort, setSort] = useState<{ key: NoteSortKey; direction: SortDirection }>({ key: 'updatedAt', direction: 'desc' })
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [anchor, setAnchor] = useState<string | null>(null)
@@ -33,15 +57,21 @@ export function NotesTable({ notes, now, onOpen, onDelete }: NotesTableProps) {
   const [error, setError] = useState('')
   const headerBox = useRef<HTMLInputElement>(null)
 
-  const rows = useMemo(() => sortRows(filterRows(noteRows(notes), query), sort.key, sort.direction), [notes, query, sort])
+  const rows = useMemo(
+    () => sortRows(applyFilters(filterRows(noteRows(notes), query), filters, now), sort.key, sort.direction),
+    [notes, query, filters, now, sort],
+  )
   const visibleIds = rows.map((row) => row.note.id)
   const state = selectionState(visibleIds, selected)
-  // Act on every selected note, including ones the search currently hides.
-  const chosen = notes.filter((note) => selected.has(note.id))
+  // Actions only touch selected notes that are on screen, so a filter never hides what is about to be deleted.
+  const chosen = rows.map((row) => row.note).filter((note) => selected.has(note.id))
+  const hiddenSelected = selected.size - chosen.length
   const allFavorite = chosen.length > 0 && chosen.every((note) => note.favorite)
+  const filterCount = activeFilterCount(filters) + (query.trim() ? 1 : 0)
 
   // Notes deleted elsewhere (another tab, expiry) drop out of the selection.
-  if (chosen.length !== selected.size) setSelected(pruneSelection(selected, notes))
+  const pruned = pruneSelection(selected, notes)
+  if (pruned.size !== selected.size) setSelected(pruned)
   if (confirming && !chosen.length) setConfirming(false)
 
   useEffect(() => {
@@ -67,6 +97,27 @@ export function NotesTable({ notes, now, onOpen, onDelete }: NotesTableProps) {
           value={query} onChange={(event) => setQuery(event.target.value)} />
       </label>
 
+      <div className="note-filters" role="group" aria-label="Filter notes">
+        {FILTERS.map(({ key, label, options }) => (
+          <label key={key} className="filter-chip" data-active={filters[key] !== 'any'}>
+            <span>{label}</span>
+            <select aria-label={`${label} filter`} value={filters[key]}
+              onChange={(event) => setFilters({ ...filters, [key]: event.target.value })}>
+              {options.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+            </select>
+          </label>
+        ))}
+        {filterCount > 0 && (
+          <button className="filter-clear" onClick={() => {
+            setFilters(NO_FILTERS)
+            setQuery('')
+          }}>Clear filters</button>
+        )}
+        <span className="filter-count" aria-live="polite">
+          {filterCount > 0 ? `${rows.length} of ${plural(notes.length, 'note')}` : plural(notes.length, 'note')}
+        </span>
+      </div>
+
       <div className="bulk-bar" role="toolbar" aria-label="Selected notes" data-active={chosen.length > 0}>
         {confirming ? (
           <>
@@ -80,7 +131,10 @@ export function NotesTable({ notes, now, onOpen, onDelete }: NotesTableProps) {
           </>
         ) : chosen.length ? (
           <>
-            <span className="bulk-count">{chosen.length} selected</span>
+            <span className="bulk-count">
+              {chosen.length} selected
+              {hiddenSelected > 0 && <span className="bulk-hidden"> · {hiddenSelected} hidden by filters</span>}
+            </span>
             <button className="soft-button" onClick={() => run(
               setNotesFavorite(chosen.map((note) => note.id), !allFavorite), 'Couldn’t update favorites.',
             )}>
@@ -103,7 +157,11 @@ export function NotesTable({ notes, now, onOpen, onDelete }: NotesTableProps) {
             </button>
           </>
         ) : (
-          <span className="bulk-hint">Select notes to favorite, change lifespan, or delete. Shift-click selects a range.</span>
+          <span className="bulk-hint">
+            {hiddenSelected > 0
+              ? `${plural(hiddenSelected, 'selected note')} hidden by filters.`
+              : 'Select notes to favorite, change lifespan, or delete. Shift-click selects a range.'}
+          </span>
         )}
       </div>
       {error && <p role="alert" className="notes-table-error">{error}</p>}
@@ -152,6 +210,7 @@ export function NotesTable({ notes, now, onOpen, onDelete }: NotesTableProps) {
                     </div>
                   </td>
                   <td className="col-words">{words.toLocaleString()}</td>
+                  <td className="col-createdAt" title={new Date(note.createdAt).toLocaleString()}>{formatRelativeTime(note.createdAt, now)}</td>
                   <td className="col-updatedAt" title={new Date(note.updatedAt).toLocaleString()}>{formatRelativeTime(note.updatedAt, now)}</td>
                   <td className="col-expires" title={expires === Infinity ? undefined : new Date(expires).toLocaleString()}>
                     {expires === Infinity ? 'Never' : countdown(timeLeft(note, now))}
@@ -161,7 +220,7 @@ export function NotesTable({ notes, now, onOpen, onDelete }: NotesTableProps) {
             })}
           </tbody>
         </table>
-        {!rows.length && <p className="deleted-empty">{notes.length ? 'No notes match your search' : 'No notes yet'}</p>}
+        {!rows.length && <p className="deleted-empty">{notes.length ? 'No notes match these filters' : 'No notes yet'}</p>}
       </div>
     </div>
   )
