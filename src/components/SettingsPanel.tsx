@@ -5,6 +5,7 @@ import { ExpirationSettings, RecentlyDeleted } from './Lifespan'
 import type { Accent, EditorFont, NoteGrouping, Settings, Theme } from '../lib/settings'
 import { useEscape } from '../app/useEscape'
 import { Icon } from './Icon'
+import { NotesTable } from './NotesTable'
 
 interface Choice<T extends string> {
   value: T
@@ -83,7 +84,7 @@ function Segmented<T extends string>({ label, choices, value, onChange }: { labe
   )
 }
 
-export type SettingsPage = 'Settings' | 'Note expiration' | 'Recently Deleted' | 'Your library'
+export type SettingsPage = 'Settings' | 'All notes' | 'Note expiration' | 'Recently Deleted' | 'Your library'
 
 interface SettingsPanelProps {
   initialPage: SettingsPage
@@ -96,10 +97,12 @@ interface SettingsPanelProps {
   onChange: (changes: Partial<Settings>) => void
   onExport: () => void
   onImport: () => void
+  onOpenNote: (id: string) => void
+  onDeleteNotes: (ids: string[]) => Promise<void>
   onClose: () => void
 }
 
-export function SettingsPanel({ initialPage, settings, storagePersisted, notes, trash, now, snippetCount, onChange, onExport, onImport, onClose }: SettingsPanelProps) {
+export function SettingsPanel({ initialPage, settings, storagePersisted, notes, trash, now, snippetCount, onChange, onExport, onImport, onOpenNote, onDeleteNotes, onClose }: SettingsPanelProps) {
   const [page, setPage] = useState(initialPage)
   const back = () => setPage('Settings')
   useEscape(page === 'Settings' ? onClose : back)
@@ -107,7 +110,7 @@ export function SettingsPanel({ initialPage, settings, storagePersisted, notes, 
 
   return (
     <div className="overlay" onMouseDown={onClose}>
-      <div className="settings" role="dialog" aria-modal="true" aria-label={page} onMouseDown={(event) => event.stopPropagation()}>
+      <div className={page === 'All notes' ? 'settings settings-wide' : 'settings'} role="dialog" aria-modal="true" aria-label={page} onMouseDown={(event) => event.stopPropagation()}>
         <div className="settings-head">
           {page !== 'Settings' && <button className="icon-button" onClick={back} aria-label="Back to settings" autoFocus><Icon name="back" /></button>}
           <h2>{page}</h2>
@@ -116,7 +119,9 @@ export function SettingsPanel({ initialPage, settings, storagePersisted, notes, 
           </button>
         </div>
 
-        {page === 'Note expiration' ? (
+        {page === 'All notes' ? (
+          <NotesTable notes={notes} now={now} onOpen={onOpenNote} onDelete={onDeleteNotes} />
+        ) : page === 'Note expiration' ? (
           <ExpirationSettings days={settings.noteDays} onChange={(noteDays) => onChange({ noteDays })} notes={notes} now={now} />
         ) : page === 'Recently Deleted' ? (
           <RecentlyDeleted trash={trash} now={now} />
@@ -156,6 +161,9 @@ export function SettingsPanel({ initialPage, settings, storagePersisted, notes, 
             <Segmented label="Sidebar notes" choices={NOTE_GROUPINGS} value={settings.noteGrouping} onChange={(noteGrouping) => onChange({ noteGrouping })} />
 
             <div className="settings-links">
+              <button className="settings-link" onClick={() => setPage('All notes')}>
+                <Icon name="note" size={16} /> All notes <span>{noteCount}</span><Icon name="chevron" size={16} />
+              </button>
               <button className="settings-link" onClick={() => setPage('Note expiration')}>
                 <Icon name="clock" size={16} /> Note expiration <span>{duration(settings.noteDays)}</span><Icon name="chevron" size={16} />
               </button>

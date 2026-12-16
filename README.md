@@ -78,6 +78,8 @@ New notes expire 30 days after the last edit. In **Settings → Note expiration*
 
 Existing notes stay forever unless you opt in. In Settings, start their timers today or count from the last edit. Review the list of notes that would expire immediately before applying.
 
+**Settings → All notes** lists every note in a table you can search and sort by title, word count, last edit, or expiry. Tick notes (shift-click selects a range) to favorite them, set their lifespan, or delete them together with one undo. Click a title to open the note. The command palette's **Manage all notes** opens it directly.
+
 Zenpad checks on launch, while open, and when you return. Expired notes and manually deleted notes and snippets stay in **Settings → Recently Deleted** for 30 days before permanent deletion. Restoring gives a note its full lifespan again. You can also undo a deletion immediately. If a snippet name has been reused, rename the active snippet before restoring the original. Backups exclude recently deleted items. Imported notes with a lifespan start a fresh timer.
 
 ## Your data

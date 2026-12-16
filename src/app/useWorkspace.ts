@@ -5,11 +5,13 @@ import {
   createNote,
   createSnippet,
   deleteNote,
+  deleteNotes,
   deleteSnippet,
   isSnippetNameTaken,
   readDocumentBody,
   renameSnippet,
   recoverItem,
+  recoverItems,
   uniqueSnippetName,
 } from '../lib/library'
 import { readLastOpened, writeLastOpened } from '../lib/settings'
@@ -228,6 +230,23 @@ export function useWorkspace(
     })
   }
 
+  // Deletes several notes with one undo. Restored notes don't reopen; the sidebar shows them again.
+  async function deleteNotesInBulk(ids: string[]) {
+    if (!ids.length || !(await flush())) return
+    const open = openDocRef.current
+    const wasOpen = open?.kind === 'note' && ids.includes(open.id)
+    const deleted = await deleteNotes(ids)
+    if (wasOpen) await openMostRecentNote()
+    if (!deleted.length) return
+    showToast(deleted.length === 1 ? 'Note deleted.' : `${deleted.length} notes deleted.`, {
+      label: 'Undo',
+      run: () =>
+        void recoverItems(deleted.map((note) => note.key)).then(({ failed }) => {
+          if (failed) showToast(`Couldn't restore ${failed} ${failed === 1 ? 'note' : 'notes'}.`)
+        }),
+    })
+  }
+
   // Returns the name that ended up saved, so the name field can show it.
   async function renameOpenSnippet(requested: string): Promise<string> {
     const doc = openDocRef.current
@@ -303,6 +322,7 @@ export function useWorkspace(
     openSnippetByName,
     createSnippetInBackground,
     deleteDocument,
+    deleteNotesInBulk,
     renameOpenSnippet,
     copyCurrent,
   }

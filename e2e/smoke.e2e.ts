@@ -577,3 +577,37 @@ test('leaves comments out of the preview and the copy', async ({ page, context }
   await expect(page.locator('.preview-host')).toContainText('Welcome to Zenpad')
   await expect(page.locator('.preview-host')).not.toContainText('notes to yourself')
 })
+
+test('selects notes in settings and deletes them together with one undo', async ({ page }) => {
+  const errors = watchForErrors(page)
+  await page.goto('/')
+  await expect(page.locator('.cm-content')).toContainText('Welcome to Zenpad')
+
+  for (const title of ['Bulk one', 'Bulk two']) {
+    await page.getByRole('button', { name: 'New note' }).first().click()
+    await page.locator('.cm-content').click()
+    await page.keyboard.type(title)
+    await expect(page.locator('.save-status')).toHaveText('Saved')
+  }
+
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: /^All notes/ }).click()
+  const table = page.getByRole('table')
+  await expect(table.getByRole('row')).toHaveCount(4)
+
+  await page.getByRole('searchbox', { name: 'Search notes' }).fill('bulk')
+  await expect(table.getByRole('row')).toHaveCount(3)
+  await table.getByRole('checkbox', { name: 'Select all notes' }).check()
+  await expect(page.getByRole('toolbar', { name: 'Selected notes' })).toContainText('2 selected')
+
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page.getByText('2 notes deleted.')).toBeVisible()
+  await expect(table.getByRole('row')).toHaveCount(1)
+  // The open note was one of them, so the editor moves on to the welcome note.
+  await expect(page.locator('.cm-content')).toContainText('Welcome to Zenpad')
+
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(table.getByRole('row')).toHaveCount(3)
+  expect(errors).toEqual([])
+})

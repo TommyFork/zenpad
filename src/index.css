@@ -2360,3 +2360,222 @@ kbd {
   font-size: 12px;
   padding-inline: 2px;
 }
+
+/* All notes: a table with bulk actions inside Settings. */
+.settings.settings-wide {
+  max-width: 760px;
+}
+
+.notes-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.notes-search:focus-within {
+  border-color: var(--accent);
+}
+
+.notes-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+}
+
+.bulk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 50px;
+  margin: 10px 0 4px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  transition: background-color 0.15s;
+}
+
+.bulk-bar[data-active='true'] {
+  background: var(--accent-wash);
+}
+
+.bulk-bar .soft-button,
+.bulk-bar .danger-button {
+  padding: 6px 11px;
+  font-size: 13px;
+}
+
+.bulk-bar select.soft-button {
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.bulk-count {
+  margin-right: auto;
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+
+.bulk-hint {
+  color: var(--muted);
+}
+
+.bulk-delete {
+  color: var(--danger);
+}
+
+.notes-table-error {
+  margin: 4px 0;
+  font-size: 13px;
+  color: var(--danger);
+}
+
+.notes-table-scroll {
+  max-height: min(52vh, 520px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.notes-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.notes-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-raised);
+  border-bottom: 1px solid var(--line-strong);
+  text-align: left;
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.notes-table th button {
+  display: inline-flex;
+  gap: 4px;
+  width: 100%;
+  padding: 9px 10px;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+}
+
+.notes-table th[aria-sort] button {
+  color: var(--ink);
+}
+
+.notes-table td {
+  padding: 7px 10px;
+  border-top: 1px solid var(--line);
+  white-space: nowrap;
+  color: var(--ink-soft);
+}
+
+.notes-table tbody tr:first-child td {
+  border-top: 0;
+}
+
+.notes-table tbody tr {
+  cursor: default;
+}
+
+.notes-table tr[aria-selected='true'] td {
+  background: var(--accent-wash);
+}
+
+.notes-table .select-cell {
+  width: 1%;
+  padding: 7px 0 7px 10px;
+}
+
+.notes-table .select-cell input {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: 0 2px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.notes-table .col-title {
+  width: 100%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink);
+}
+
+.title-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.note-link {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+
+.note-link:hover,
+.note-link:focus-visible {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.row-star {
+  flex: none;
+  display: inline-flex;
+  color: var(--accent);
+}
+
+.notes-table .col-words,
+.notes-table .col-updatedAt,
+.notes-table .col-expires {
+  text-align: right;
+}
+
+.notes-table th.col-words button,
+.notes-table th.col-updatedAt button,
+.notes-table th.col-expires button {
+  justify-content: flex-end;
+}
+
+@media (hover: hover) {
+  .notes-table tbody tr:hover td {
+    background: var(--accent-wash);
+  }
+}
+
+@media (max-width: 560px) {
+  .notes-table .col-words {
+    display: none;
+  }
+}

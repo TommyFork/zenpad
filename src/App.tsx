@@ -495,6 +495,7 @@ export default function App() {
     { id: 'export', label: 'Export backup', icon: 'download', run: exportBackup },
     { id: 'import', label: 'Import backup', icon: 'upload', run: importBackup },
     { id: 'settings', label: 'Settings', icon: 'settings', run: () => setSettingsOpen('Settings') },
+    { id: 'all-notes', label: 'Manage all notes', icon: 'note', run: () => setSettingsOpen('All notes') },
     ...(SAMPLE_DATA_COMMAND ? [{ id: 'sample-data', label: 'Add sample data', icon: 'plus' as const, run: addSamples }] : []),
     { id: 'delete', label: openDoc?.kind === 'snippet' ? 'Delete this snippet' : 'Delete this note', icon: 'trash', run: () => requestDelete() },
   ]
@@ -717,6 +718,11 @@ export default function App() {
           onChange={updateSettings}
           onExport={() => void exportBackup()}
           onImport={() => void importBackup()}
+          onOpenNote={(id) => {
+            closeSettings()
+            void workspace.openDocument({ kind: 'note', id })
+          }}
+          onDeleteNotes={workspace.deleteNotesInBulk}
           onClose={closeSettings}
         />
       )}
