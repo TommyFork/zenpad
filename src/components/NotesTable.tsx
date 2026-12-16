@@ -56,6 +56,7 @@ export function NotesTable({ notes, now, onOpen, onDelete }: NotesTableProps) {
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState('')
   const headerBox = useRef<HTMLInputElement>(null)
+  const search = useRef<HTMLInputElement>(null)
 
   const rows = useMemo(
     () => sortRows(applyFilters(filterRows(noteRows(notes), query), filters, now), sort.key, sort.direction),
@@ -93,7 +94,7 @@ export function NotesTable({ notes, now, onOpen, onDelete }: NotesTableProps) {
     <div className="notes-table-page">
       <label className="notes-search">
         <Icon name="search" size={16} />
-        <input type="search" placeholder={`Search ${plural(notes.length, 'note')}`} aria-label="Search notes"
+        <input ref={search} type="search" placeholder={`Search ${plural(notes.length, 'note')}`} aria-label="Search notes"
           value={query} onChange={(event) => setQuery(event.target.value)} />
       </label>
 
@@ -126,6 +127,8 @@ export function NotesTable({ notes, now, onOpen, onDelete }: NotesTableProps) {
             <button className="danger-button" autoFocus onClick={() => {
               setConfirming(false)
               setAnchor(null)
+              // The confirm button is about to disappear, so keep keyboard focus in the dialog.
+              search.current?.focus()
               run(onDelete(chosen.map((note) => note.id)), 'Couldn’t delete notes. Please try again.')
             }}>Delete</button>
           </>

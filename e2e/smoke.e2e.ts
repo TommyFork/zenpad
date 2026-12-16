@@ -606,6 +606,8 @@ test('selects notes in settings and deletes them together with one undo', async 
   await expect(table.getByRole('row')).toHaveCount(1)
   // The open note was one of them, so the editor moves on to the welcome note.
   await expect(page.locator('.cm-content')).toContainText('Welcome to Zenpad')
+  // The dialog is still open, so focus stays in it rather than jumping to the editor behind it.
+  await expect(page.getByRole('searchbox', { name: 'Search notes' })).toBeFocused()
 
   await page.getByRole('button', { name: 'Undo' }).click()
   await expect(table.getByRole('row')).toHaveCount(3)
