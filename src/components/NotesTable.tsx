@@ -192,8 +192,13 @@ export function NotesTable({ notes, now, onOpen, onDelete }: NotesTableProps) {
             {rows.map(({ note, title, words, expires }) => {
               const isSelected = selected.has(note.id)
               return (
-                <tr key={note.id} aria-selected={isSelected} onClick={(event) => {
+                <tr key={note.id} aria-selected={isSelected} onMouseDown={(event) => {
+                  // Shift-click selects a range of rows, not a range of text.
+                  if (event.shiftKey) event.preventDefault()
+                }} onClick={(event) => {
                   if ((event.target as HTMLElement).closest('button, input')) return
+                  // Dragging across a title to select its text shouldn't toggle the row.
+                  if (!event.shiftKey && !window.getSelection()?.isCollapsed) return
                   setSelected(toggleRange(visibleIds, selected, anchor, note.id, event.shiftKey))
                   setAnchor(note.id)
                 }}>
