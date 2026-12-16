@@ -5,11 +5,13 @@ import {
   createNote,
   createSnippet,
   deleteNote,
+  deleteNotes,
   deleteSnippet,
   isSnippetNameTaken,
   readDocumentBody,
   renameSnippet,
   recoverItem,
+  recoverItems,
   uniqueSnippetName,
 } from '../lib/library'
 import { readLastOpened, writeLastOpened } from '../lib/settings'
@@ -24,6 +26,8 @@ const NEW_SNIPPET_NAME = 'snippet'
 interface OpenOptions {
   reload?: boolean
   focusName?: boolean
+  // False when the document opens behind a dialog, so typing stays in the dialog.
+  focusEditor?: boolean
 }
 
 interface Library {
@@ -73,7 +77,7 @@ export function useWorkspace(
   }, [openDoc, storedBody, status, refresh, applySavedBody])
 
   const openDocument = useCallback(
-    async (next: DocumentRef, { reload = false, focusName = false }: OpenOptions = {}) => {
+    async (next: DocumentRef, { reload = false, focusName = false, focusEditor = true }: OpenOptions = {}) => {
       if (!(await flush())) return
       const body = await readDocumentBody(next.kind, next.id)
       if (body === undefined) {
@@ -91,7 +95,7 @@ export function useWorkspace(
       setOpenDoc(next)
       setText(body)
       setFocusNameFor(focusName ? next.id : null)
-      setEditorDocument({ key: documentKey(next), text: body, reload, focus: !focusName })
+      setEditorDocument({ key: documentKey(next), text: body, reload, focus: focusEditor && !focusName })
       writeLastOpened(documentKey(next))
     },
     [flush, isClean, reset, showToast],
@@ -158,10 +162,10 @@ export function useWorkspace(
     })
   }
 
-  const openMostRecentNote = useCallback(async (except?: string) => {
+  const openMostRecentNote = useCallback(async (except?: string, options?: OpenOptions) => {
     const recent = (await db.notes.orderBy('updatedAt').reverse().toArray()).find((note) => note.id !== except)
     const note = recent ?? (await createNote('', noteDays))
-    await openDocument({ kind: 'note', id: note.id })
+    await openDocument({ kind: 'note', id: note.id }, options)
   }, [noteDays, openDocument])
 
   function useSavedVersion() {
@@ -225,6 +229,24 @@ export function useWorkspace(
         void recoverItem(snippet.key).then((id) => {
           if (wasOpen) return openDocument({ kind: 'snippet', id })
         }).catch((error) => showToast(errorMessage(error))),
+    })
+  }
+
+  // Deletes several notes with one undo. Restored notes don't reopen; the sidebar shows them again.
+  async function deleteNotesInBulk(ids: string[]) {
+    if (!ids.length || !(await flush())) return
+    const open = openDocRef.current
+    const wasOpen = open?.kind === 'note' && ids.includes(open.id)
+    const deleted = await deleteNotes(ids)
+    // The All notes dialog is still open, so leave focus in it.
+    if (wasOpen) await openMostRecentNote(undefined, { focusEditor: false })
+    if (!deleted.length) return
+    showToast(deleted.length === 1 ? 'Note deleted.' : `${deleted.length} notes deleted.`, {
+      label: 'Undo',
+      run: () =>
+        void recoverItems(deleted.map((note) => note.key)).then(({ failed }) => {
+          if (failed) showToast(`Couldn't restore ${failed} ${failed === 1 ? 'note' : 'notes'}.`)
+        }),
     })
   }
 
@@ -303,6 +325,7 @@ export function useWorkspace(
     openSnippetByName,
     createSnippetInBackground,
     deleteDocument,
+    deleteNotesInBulk,
     renameOpenSnippet,
     copyCurrent,
   }

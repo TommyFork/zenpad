@@ -87,6 +87,21 @@ export function deleteNote(id: string) {
   })
 }
 
+// Bulk delete archives each note separately, so each can be restored on its own from Recently Deleted.
+export function deleteNotes(ids: string[]) {
+  return db.transaction('rw', db.notes, db.deleted, async () => {
+    const now = Date.now()
+    const notes = (await db.notes.bulkGet(ids)).filter((note) => note !== undefined)
+    const archived = []
+    for (const note of notes) archived.push(await archiveNote(note, false, now))
+    return archived
+  })
+}
+
+export async function setNotesFavorite(ids: string[], favorite: boolean): Promise<void> {
+  await db.notes.where('id').anyOf(ids).modify({ favorite })
+}
+
 export function deleteSnippet(id: string) {
   return db.transaction('rw', db.snippets, db.deleted, async () => {
     const item = await db.snippets.get(id)
@@ -117,6 +132,20 @@ export function recoverItem(key: DeletedItem['key']) {
     await db.deleted.delete(key)
     return id
   })
+}
+
+// Restores what it can and reports how many items were already gone.
+export async function recoverItems(keys: DeletedItem['key'][]): Promise<{ ids: string[]; failed: number }> {
+  const ids: string[] = []
+  let failed = 0
+  for (const key of keys) {
+    try {
+      ids.push(await recoverItem(key))
+    } catch {
+      failed++
+    }
+  }
+  return { ids, failed }
 }
 
 export async function exportLibrary(): Promise<Backup> {
