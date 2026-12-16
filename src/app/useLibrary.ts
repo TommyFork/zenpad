@@ -39,9 +39,11 @@ function useLibrarySyncPaused() {
 
 export function useLibrary() {
   const paused = useLibrarySyncPaused()
-  const notes = useObservable<Note[]>(() => paused ? pausedQuery : liveQuery(queryNotes), [paused])
+  const records = useObservable<Note[]>(() => paused ? pausedQuery : liveQuery(queryNotes), [paused])
   const snippets = useObservable<Snippet[]>(() => paused ? pausedQuery : liveQuery(querySnippets), [paused])
 
+  const notes = useMemo(() => records?.filter((note) => note.trashedAt === undefined), [records])
+  const trash = useMemo(() => records?.filter((note) => note.trashedAt !== undefined) ?? NO_NOTES, [records])
   const snippetBodies = useMemo(
     () => new Map((snippets ?? NO_SNIPPETS).map((snippet) => [snippet.name, snippet.body])),
     [snippets],
@@ -50,6 +52,7 @@ export function useLibrary() {
   const parents = useMemo(() => snippetParents(notes ?? NO_NOTES, snippets ?? NO_SNIPPETS), [notes, snippets])
 
   return {
+    trash,
     loaded: notes !== undefined && snippets !== undefined,
     notes: notes ?? NO_NOTES,
     snippets: snippets ?? NO_SNIPPETS,

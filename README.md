@@ -72,6 +72,14 @@ On Windows and Linux, use `Ctrl` in place of `⌘`.
 - `Enter` carries a checklist on to the next line, and `Enter` on an empty task ends it. `Backspace` at the start of a task removes its box.
 - Progress counts every task in the note, nested ones included. Tasks inside fenced code blocks are left out.
 
+## Note expiration
+
+New notes expire 30 days after the last edit. In **Settings → Note expiration**, choose 24 hours, 7 days, 2 weeks, 30 days, 90 days, a custom number of days, or **Keep forever**. The default only affects new notes. Use the clock in the status bar to change an individual note and start its timer today. Reading or favoriting a note leaves its timer alone.
+
+Existing notes stay forever unless you opt in. In Settings, start their timers today or count from the last edit. Review the list of notes that would expire immediately before applying.
+
+Zenpad checks on launch, while open, and when you return. Expired notes move to **Settings → Trash** for 30 days before permanent deletion. Restoring gives a note its full lifespan again. Manual deletion still uses Undo. Backups exclude Trash. Imported notes with a lifespan start a fresh timer.
+
 ## Your data
 
 Notes and snippets live in this browser's IndexedDB and never leave it. Clearing site data can delete them, so **export a backup** from Settings now and then. Importing a backup merges it, and the newer copy of each note or snippet wins.

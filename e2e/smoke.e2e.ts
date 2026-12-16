@@ -577,3 +577,58 @@ test('leaves comments out of the preview and the copy', async ({ page, context }
   await expect(page.locator('.preview-host')).toContainText('Welcome to Zenpad')
   await expect(page.locator('.preview-host')).not.toContainText('notes to yourself')
 })
+
+test('expires a two-week note and restores it with a fresh timer', async ({ page }) => {
+  const start = Date.UTC(2026, 0, 1)
+  await page.clock.setFixedTime(start)
+  await page.goto('/')
+  const lifespan = page.getByLabel('Note lifespan', { exact: true })
+  await expect(lifespan).toHaveValue('30')
+  await lifespan.selectOption({ label: 'Keep forever' })
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByLabel('Default note lifespan').selectOption({ label: '2 weeks' })
+  await page.getByRole('button', { name: 'Close settings' }).click()
+  await page.getByRole('button', { name: 'New note' }).first().click()
+  await expect(lifespan).toHaveValue('14')
+  await page.locator('.cm-content').fill('Travel list')
+  await expect(page.locator('.save-status')).toHaveText('Saved')
+  await page.clock.setFixedTime(start + 15 * 86400000)
+  await page.reload()
+  await expect(page.locator('.cm-content')).toContainText('Welcome to Zenpad')
+  await expect(lifespan).toHaveValue('0')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(page.locator('.note-trash')).toContainText('Travel list')
+  await page.getByRole('button', { name: 'Restore', exact: true }).click()
+  await expect(page.locator('.note-trash')).toContainText('Trash (0)')
+  await page.getByRole('button', { name: 'Close settings' }).click()
+  await page.getByText('Travel list', { exact: true }).first().click()
+  await expect(page.locator('.lifespan')).toContainText('Expires in 14d')
+})
+
+test('previews legacy cleanup before moving old notes to Trash', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('.cm-content')).toContainText('Welcome to Zenpad')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const file = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Import backup' }).click()
+  await (await file).setFiles({
+    name: 'old.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      format: 'zenpad-backup', version: 1, snippets: [],
+      notes: [{ id: 'old', body: 'Old packing list', createdAt: 1, updatedAt: 1 }],
+    })),
+  })
+  await page.locator('.legacy-notes select').selectOption('edited')
+  await expect(page.locator('.legacy-notes')).toContainText('Old packing list')
+  await expect(page.locator('.note-trash')).toContainText('Trash (0)')
+  await page.getByRole('button', { name: 'Apply to existing notes' }).click()
+  await expect(page.locator('.note-trash')).toContainText('Old packing list')
+
+  await page.clock.setFixedTime(Date.now() + 31 * 86400000)
+  await page.reload()
+  await expect(page.locator('.cm-content')).toBeVisible()
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(page.locator('.note-trash')).not.toContainText('Old packing list')
+  await expect(page.locator('.note-trash')).toContainText('Welcome to Zenpad')
+})

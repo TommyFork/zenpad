@@ -1,3 +1,4 @@
+import { validDays } from './expiration'
 import type { Note, Snippet } from './db'
 import { isValidSnippetName } from './snippets'
 
@@ -36,7 +37,13 @@ function toNote(value: unknown, index: number): Note {
     throw new BackupError(`Note #${index + 1} is malformed.`)
   }
   const { id, body, createdAt, updatedAt } = value as unknown as Note
-  return value.favorite === true ? { id, body, createdAt, updatedAt, favorite: true } : { id, body, createdAt, updatedAt }
+  const note: Note = { id, body, createdAt, updatedAt }
+  if (value.favorite === true) note.favorite = true
+  if (validDays(value.ttlDays)) {
+    note.ttlDays = value.ttlDays
+    if (typeof value.ttlStart === 'number' && Number.isFinite(value.ttlStart)) note.ttlStart = value.ttlStart
+  }
+  return note
 }
 
 function toSnippet(value: unknown, index: number): Snippet {

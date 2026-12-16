@@ -1,3 +1,5 @@
+import type { Note } from '../lib/db'
+import { ExpirationSettings } from './Lifespan'
 import type { Accent, EditorFont, NoteGrouping, Settings, Theme } from '../lib/settings'
 import { useEscape } from '../app/useEscape'
 import { Icon } from './Icon'
@@ -82,7 +84,9 @@ function Segmented<T extends string>({ label, choices, value, onChange }: { labe
 interface SettingsPanelProps {
   settings: Settings
   storagePersisted: boolean | null
-  noteCount: number
+  notes: Note[]
+  trash: Note[]
+  now: number
   snippetCount: number
   onChange: (changes: Partial<Settings>) => void
   onExport: () => void
@@ -90,8 +94,9 @@ interface SettingsPanelProps {
   onClose: () => void
 }
 
-export function SettingsPanel({ settings, storagePersisted, noteCount, snippetCount, onChange, onExport, onImport, onClose }: SettingsPanelProps) {
+export function SettingsPanel({ settings, storagePersisted, notes, trash, now, snippetCount, onChange, onExport, onImport, onClose }: SettingsPanelProps) {
   useEscape(onClose)
+  const noteCount = notes.length
 
   return (
     <div className="overlay" onMouseDown={onClose}>
@@ -114,6 +119,7 @@ export function SettingsPanel({ settings, storagePersisted, noteCount, snippetCo
         />
         <Segmented label="Sidebar notes" choices={NOTE_GROUPINGS} value={settings.noteGrouping} onChange={(noteGrouping) => onChange({ noteGrouping })} />
 
+        <ExpirationSettings days={settings.noteDays} onChange={(noteDays) => onChange({ noteDays })} notes={notes} trash={trash} now={now} />
         <div className="settings-section">
           <h3>Your library</h3>
           <p className="settings-note">

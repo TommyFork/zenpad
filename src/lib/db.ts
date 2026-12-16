@@ -6,6 +6,10 @@ export interface Note {
   createdAt: number
   updatedAt: number
   favorite?: boolean
+  // Missing on legacy notes. Zero explicitly keeps a note forever.
+  ttlDays?: number
+  ttlStart?: number
+  trashedAt?: number
 }
 
 export interface Snippet {

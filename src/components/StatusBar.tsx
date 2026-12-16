@@ -1,3 +1,6 @@
+import type { Note } from '../lib/db'
+import { setLifespan } from '../lib/library'
+import { Lifespan } from './Lifespan'
 import type { SaveStatus } from '../app/useAutosave'
 import { countWords, estimateTokens } from '../lib/notes'
 import { progressLabel, progressPercent, taskProgress } from '../lib/tasks'
@@ -11,6 +14,9 @@ const SAVE_LABELS: Record<SaveStatus, string> = {
 }
 
 interface StatusBarProps {
+  note?: Note
+  now: number
+  onError: () => void
   text: string
   expandedText: string
   saveStatus: SaveStatus
@@ -20,12 +26,14 @@ function formatCount(count: number): string {
   return count >= 1000 ? `${(count / 1000).toFixed(1).replace(/\.0$/, '')}k` : String(count)
 }
 
-export function StatusBar({ text, expandedText, saveStatus }: StatusBarProps) {
+export function StatusBar({ note, now, onError, text, expandedText, saveStatus }: StatusBarProps) {
   const words = countWords(text)
   const tokens = estimateTokens(expandedText)
   const tasks = taskProgress(text)
   return (
     <footer className="statusbar" aria-live="polite">
+      {note && <Lifespan note={note} now={now} days={note.ttlDays ?? 0}
+        onChange={(days) => void setLifespan([note.id], days, 'single').catch(onError)} />}
       {tasks && (
         <>
           <span className="task-progress" title={progressLabel(tasks)}>

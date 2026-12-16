@@ -2132,3 +2132,70 @@ kbd {
     transition: none !important;
   }
 }
+
+.settings {
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.settings select {
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 6px;
+}
+
+.note-trash, .legacy-notes {
+  margin-top: 14px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.settings summary {
+  cursor: pointer;
+  color: var(--accent-ink);
+}
+
+.legacy-notes ul {
+  max-height: 140px;
+  overflow: auto;
+}
+
+.lifespan {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  padding: 3px;
+}
+
+.lifespan:hover, .lifespan[data-soon=true] {
+  color: var(--accent-ink);
+}
+
+.lifespan:focus-within {
+  outline: 2px solid var(--accent);
+}
+
+.lifespan select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+@media (max-width: 480px) {
+  .statusbar {
+    width: max-content;
+    max-width: 96vw;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+  }
+}
