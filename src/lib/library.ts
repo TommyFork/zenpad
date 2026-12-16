@@ -1,12 +1,13 @@
-import { db, type Note, type Snippet } from './db'
+import { expiresAt, TRASH_DURATION, validDays } from './expiration'
+import { db, type Note, type Snippet, type DeletedItem } from './db'
 import { createBackup, parseBackup, planMerge, type Backup } from './backup'
 import { buildSampleLibrary, SAMPLE_DATA_ON_FIRST_LAUNCH } from './sampleData'
 import { renameSnippetReferences } from './snippets'
 import { WELCOME_NOTE, WELCOME_SNIPPETS } from './welcome'
 
-export async function createNote(body = ''): Promise<Note> {
+export async function createNote(body = '', ttlDays = 30): Promise<Note> {
   const now = Date.now()
-  const note: Note = { id: crypto.randomUUID(), body, createdAt: now, updatedAt: now }
+  const note: Note = { id: crypto.randomUUID(), body, createdAt: now, updatedAt: now, ttlDays, ttlUpdatedAt: now }
   await db.notes.add(note)
   return note
 }
@@ -72,24 +73,50 @@ export async function renameSnippet(id: string, from: string, to: string): Promi
   })
 }
 
-export async function deleteNote(id: string): Promise<Note | undefined> {
-  const note = await db.notes.get(id)
-  await db.notes.delete(id)
-  return note
+async function archiveNote(item: Note, expired: boolean, deletedAt: number) {
+  const key = crypto.randomUUID()
+  await db.deleted.add({ key, deletedAt, kind: 'note', item, expired })
+  await db.notes.delete(item.id)
+  return { key, ...item }
 }
 
-export async function deleteSnippet(id: string): Promise<Snippet | undefined> {
-  const snippet = await db.snippets.get(id)
-  await db.snippets.delete(id)
-  return snippet
+export function deleteNote(id: string) {
+  return db.transaction('rw', db.notes, db.deleted, async () => {
+    const note = await db.notes.get(id)
+    if (note) return archiveNote(note, false, Date.now())
+  })
 }
 
-export async function restoreNote(note: Note): Promise<void> {
-  await db.notes.put(note)
+export function deleteSnippet(id: string) {
+  return db.transaction('rw', db.snippets, db.deleted, async () => {
+    const item = await db.snippets.get(id)
+    if (!item) return
+    const key = crypto.randomUUID()
+    await db.deleted.add({ key, deletedAt: Date.now(), kind: 'snippet', item })
+    await db.snippets.delete(id)
+    return { key, ...item }
+  })
 }
 
-export async function restoreSnippet(snippet: Snippet): Promise<void> {
-  await db.snippets.put(snippet)
+// Undo and Recently Deleted both restore the same snapshot, without replacing newer work.
+export function recoverItem(key: DeletedItem['key']) {
+  return db.transaction('rw', db.notes, db.snippets, db.deleted, async () => {
+    const entry = await db.deleted.get(key)
+    const now = Date.now()
+    if (!entry || entry.deletedAt + TRASH_DURATION <= now) throw new Error('This item is no longer available.')
+    const table = entry.kind === 'note' ? db.notes : db.snippets
+    const id = await table.get(entry.item.id) ? crypto.randomUUID() : entry.item.id
+    if (entry.kind === 'note') {
+      const note = entry.item
+      await db.notes.add({ ...note, id, ttlStart: now })
+    } else {
+      const snippet = entry.item
+      if (await isSnippetNameTaken(snippet.name)) throw new Error(`Rename the existing @${snippet.name} before restoring this snippet.`)
+      await db.snippets.add({ ...snippet, id })
+    }
+    await db.deleted.delete(key)
+    return id
+  })
 }
 
 export async function exportLibrary(): Promise<Backup> {
@@ -108,7 +135,8 @@ export async function importLibrary(json: string): Promise<ImportResult> {
     const [notes, snippets] = await Promise.all([db.notes.toArray(), db.snippets.toArray()])
     const plan = planMerge({ notes, snippets }, incoming)
     await db.snippets.bulkDelete(plan.replacedSnippetIds)
-    await db.notes.bulkPut(plan.notes)
+    // Give imported notes a full lifespan, even when restoring an old backup.
+    await db.notes.bulkPut(plan.notes.map((note) => note.ttlDays ? { ...note, ttlStart: Date.now() } : note))
     await db.snippets.bulkPut(plan.snippets)
     return { notes: plan.notes.length, snippets: plan.snippets.length }
   })
@@ -143,4 +171,25 @@ export async function requestPersistentStorage(): Promise<boolean> {
   if (!navigator.storage?.persist) return false
   if (await navigator.storage.persisted()) return true
   return navigator.storage.persist()
+}
+
+export async function setLifespan(ids: string[], days: number, mode: 'single' | 'today' | 'edited') {
+  if (!validDays(days)) throw new Error('Invalid lifespan')
+  const now = Date.now()
+  await db.notes.where('id').anyOf(ids).modify((note) => {
+    if (mode !== 'single' && note.ttlDays !== undefined) return false
+    note.ttlDays = days
+    note.ttlUpdatedAt = now
+    note.ttlStart = mode === 'edited' ? note.updatedAt : now
+  })
+}
+
+// Recheck inside the write transaction in case another tab edited or restored a note.
+export async function cleanExpiredNotes() {
+  await db.transaction('rw', db.notes, db.deleted, async () => {
+    const now = Date.now()
+    await db.deleted.where('deletedAt').belowOrEqual(now - TRASH_DURATION).delete()
+    const due = await db.notes.filter((note) => expiresAt(note) <= now).toArray()
+    for (const note of due) await archiveNote(note, true, now)
+  })
 }

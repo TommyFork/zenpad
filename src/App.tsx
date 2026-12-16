@@ -1,3 +1,4 @@
+import { expiresAt, TRASH_DURATION } from './lib/expiration'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { documentKey, isSameDocument, type DocumentRef } from './app/documents'
 import { hasModifier, MOD_LABEL } from './app/keys'
@@ -11,7 +12,7 @@ import { DeleteDialog } from './components/DeleteDialog'
 import { ExtractDialog } from './components/ExtractDialog'
 import { NotePreview } from './components/NotePreview'
 import type { IconName } from './components/Icon'
-import { SettingsPanel } from './components/SettingsPanel'
+import { SettingsPanel, type SettingsPage } from './components/SettingsPanel'
 import { SnippetHeader } from './components/SnippetHeader'
 import { SnippetMap } from './components/SnippetMap'
 import { Sidebar } from './components/Sidebar'
@@ -31,6 +32,7 @@ import {
   isSnippetNameTaken,
   requestPersistentStorage,
   seedOnFirstLaunch,
+  cleanExpiredNotes,
   setNoteFavorite,
 } from './lib/library'
 import { notePreview, noteTitle } from './lib/notes'
@@ -72,7 +74,7 @@ interface SnippetUses {
 }
 
 function deleteCopy(snippet: Snippet | undefined, uses: SnippetUses, text: string): { title: string; detail: string } {
-  const undoHint = 'You can undo this for a few seconds afterwards.'
+  const undoHint = 'You can restore it from Recently Deleted for 30 days.'
   if (!snippet) return { title: `Delete “${noteTitle(text)}”?`, detail: undoHint }
   const users = describeUses(uses.notes, uses.snippets)
   const nested = uses.nested > 0 ? `The ${uses.nested === 1 ? 'snippet' : 'snippets'} inside it will stay. ` : ''
@@ -115,7 +117,7 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false)
   // The palette can also open as a picker of snippets to paste into the page as text.
   const [pickingPaste, setPickingPaste] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState<SettingsPage | false>(false)
   const [mapOpen, setMapOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<DocumentRef | null>(null)
   const [extracting, setExtracting] = useState<EditorSelection | null>(null)
@@ -128,7 +130,7 @@ export default function App() {
     toggleChecklist,
     toggleComment,
   } = useEditorHandle()
-  const workspace = useWorkspace(library, showToast, syncEditorText)
+  const workspace = useWorkspace(library, showToast, settings.noteDays, syncEditorText)
   const [previewKey, setPreviewKey] = useState<string | null>(null)
   const [storagePersisted, setStoragePersisted] = useState<boolean | null>(null)
   const started = useRef(false)
@@ -150,6 +152,7 @@ export default function App() {
     if (started.current) return
     started.current = true
     seedOnFirstLaunch()
+      .then(cleanExpiredNotes)
       .then(workspace.openInitialDocument)
       .catch((error: unknown) => showToast(`Zenpad couldn't open your library: ${String(error)}`))
     requestPersistentStorage().then(setStoragePersisted, (error: unknown) => {
@@ -157,6 +160,38 @@ export default function App() {
       setStoragePersisted(false)
     })
   }, [workspace.openInitialDocument, showToast])
+
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const tick = () => setNow(Date.now())
+    const timer = window.setInterval(tick, 60000)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [])
+
+  const { trash } = library
+  const { openMostRecentNote, saveStatus } = workspace
+  useEffect(() => {
+    if (notes.some((note) => expiresAt(note) <= now) || trash.some((entry) => entry.deletedAt + TRASH_DURATION <= now)) {
+      void cleanExpiredNotes().catch(() => showToast('Could not clean up expired notes.'))
+    }
+  }, [notes, trash, now, showToast])
+
+  useEffect(() => {
+    if (openDoc?.kind !== 'note' || openNote || saveStatus !== 'saved') return
+    if (!trash.some((entry) => entry.kind === 'note' && entry.expired && entry.item.id === openDoc.id)) return
+    showToast('Note moved to Recently Deleted.', { label: 'View', run: () => setSettingsOpen('Recently Deleted') })
+    void openMostRecentNote().catch(() => showToast('Could not open the next note.'))
+  }, [openDoc, openNote, trash, saveStatus, openMostRecentNote, showToast])
+
+  useEffect(() => {
+    if (settings.reviewedExpiration || !notes.some((note) => note.ttlDays === undefined)) return
+    updateSettings({ reviewedExpiration: true })
+    showToast('Existing notes stay forever. Set a lifespan?', { label: 'Review', run: () => setSettingsOpen('Note expiration') })
+  }, [settings.reviewedExpiration, notes, showToast, updateSettings])
 
   useEffect(() => applyTheme(settings.theme), [settings.theme])
   useEffect(() => applyAccent(settings.accent), [settings.accent])
@@ -459,7 +494,7 @@ export default function App() {
     { id: 'font-mono', label: 'Font: Mono', icon: 'type', run: () => setFont('mono') },
     { id: 'export', label: 'Export backup', icon: 'download', run: exportBackup },
     { id: 'import', label: 'Import backup', icon: 'upload', run: importBackup },
-    { id: 'settings', label: 'Settings', icon: 'settings', run: () => setSettingsOpen(true) },
+    { id: 'settings', label: 'Settings', icon: 'settings', run: () => setSettingsOpen('Settings') },
     ...(SAMPLE_DATA_COMMAND ? [{ id: 'sample-data', label: 'Add sample data', icon: 'plus' as const, run: addSamples }] : []),
     { id: 'delete', label: openDoc?.kind === 'snippet' ? 'Delete this snippet' : 'Delete this note', icon: 'trash', run: () => requestDelete() },
   ]
@@ -548,7 +583,7 @@ export default function App() {
       setMapOpen(true)
     },
     onSearch: () => setPaletteOpen(true),
-    onSettings: () => setSettingsOpen(true),
+    onSettings: () => setSettingsOpen('Settings'),
   }
 
   return (
@@ -572,7 +607,7 @@ export default function App() {
             }}
             onSettings={() => {
               stopPeek()
-              setSettingsOpen(true)
+              setSettingsOpen('Settings')
             }}
             onShowMap={() => {
               stopPeek()
@@ -656,7 +691,7 @@ export default function App() {
             />
           )}
         </div>
-        {openDoc && <StatusBar text={previewing ? expandedText : text} expandedText={expandedText} saveStatus={workspace.saveStatus} />}
+        {openDoc && <StatusBar note={openNote} now={now} onError={() => showToast('Couldn’t change note lifespan.')} text={previewing ? expandedText : text} expandedText={expandedText} saveStatus={workspace.saveStatus} />}
       </main>
 
       {mapOpen && <SnippetMap notes={notes} snippets={snippets} openDoc={openDoc} onOpen={open} onClose={closeMap} />}
@@ -671,9 +706,13 @@ export default function App() {
       )}
       {settingsOpen && (
         <SettingsPanel
+          key={settingsOpen}
+          initialPage={settingsOpen}
           settings={settings}
           storagePersisted={storagePersisted}
-          noteCount={notes.length}
+          notes={notes}
+          trash={trash}
+          now={now}
           snippetCount={snippets.length}
           onChange={updateSettings}
           onExport={() => void exportBackup()}

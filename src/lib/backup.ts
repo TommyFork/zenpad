@@ -1,3 +1,4 @@
+import { validDays } from './expiration'
 import type { Note, Snippet } from './db'
 import { isValidSnippetName } from './snippets'
 
@@ -36,7 +37,16 @@ function toNote(value: unknown, index: number): Note {
     throw new BackupError(`Note #${index + 1} is malformed.`)
   }
   const { id, body, createdAt, updatedAt } = value as unknown as Note
-  return value.favorite === true ? { id, body, createdAt, updatedAt, favorite: true } : { id, body, createdAt, updatedAt }
+  const note: Note = { id, body, createdAt, updatedAt }
+  if (value.favorite === true) note.favorite = true
+  if (validDays(value.ttlDays)) {
+    note.ttlDays = value.ttlDays
+    if (typeof value.ttlUpdatedAt === 'number' && Number.isFinite(value.ttlUpdatedAt)) {
+      note.ttlUpdatedAt = value.ttlUpdatedAt
+    }
+    if (typeof value.ttlStart === 'number' && Number.isFinite(value.ttlStart)) note.ttlStart = value.ttlStart
+  }
+  return note
 }
 
 function toSnippet(value: unknown, index: number): Snippet {
@@ -77,13 +87,34 @@ export interface MergePlan {
   replacedSnippetIds: string[]
 }
 
+// Older backups can have a lifespan but no timestamp. A timer restart isn't a change of preference.
+function lifespanVersion(note: Note): number {
+  return note.ttlDays === undefined ? -Infinity : note.ttlUpdatedAt ?? note.createdAt
+}
+
 // Newer edits win. Notes match by id, snippets match by name since names are unique.
 export function planMerge(current: { notes: Note[]; snippets: Snippet[] }, incoming: Backup): MergePlan {
   const notesById = new Map(current.notes.map((note) => [note.id, note]))
-  const notes = incoming.notes.filter((note) => {
+  const notes: Note[] = []
+  for (const note of incoming.notes) {
     const existing = notesById.get(note.id)
-    return !existing || note.updatedAt > existing.updatedAt
-  })
+    if (!existing) {
+      notes.push(note)
+      continue
+    }
+    const newerText = note.updatedAt > existing.updatedAt
+    const newerLifespan = lifespanVersion(note) > lifespanVersion(existing)
+    if (!newerText && !newerLifespan) continue
+
+    const content = newerText ? note : existing
+    const lifespan = newerLifespan ? note : existing
+    notes.push({
+      ...content,
+      ttlDays: lifespan.ttlDays,
+      ttlUpdatedAt: lifespan.ttlUpdatedAt,
+      ttlStart: lifespan.ttlStart,
+    })
+  }
 
   const snippetsByName = new Map(current.snippets.map((snippet) => [snippet.name, snippet]))
   const snippets: Snippet[] = []

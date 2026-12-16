@@ -8,6 +8,8 @@ export type SidebarSection = 'favorites' | 'notes' | 'snippets'
 export type NoteGrouping = 'none' | 'date'
 
 export interface Settings {
+  noteDays: number
+  reviewedExpiration: boolean
   theme: Theme
   accent: Accent
   font: EditorFont
@@ -27,6 +29,8 @@ export interface Settings {
 const STORAGE_KEY = 'zenpad.settings'
 
 const DEFAULT_SETTINGS: Settings = {
+  noteDays: 30,
+  reviewedExpiration: false,
   theme: 'system',
   accent: 'lake',
   font: 'serif',

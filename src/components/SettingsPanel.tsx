@@ -1,3 +1,7 @@
+import { useState } from 'react'
+import type { DeletedItem, Note } from '../lib/db'
+import { duration } from '../lib/expiration'
+import { ExpirationSettings, RecentlyDeleted } from './Lifespan'
 import type { Accent, EditorFont, NoteGrouping, Settings, Theme } from '../lib/settings'
 import { useEscape } from '../app/useEscape'
 import { Icon } from './Icon'
@@ -79,10 +83,15 @@ function Segmented<T extends string>({ label, choices, value, onChange }: { labe
   )
 }
 
+export type SettingsPage = 'Settings' | 'Note expiration' | 'Recently Deleted' | 'Your library'
+
 interface SettingsPanelProps {
+  initialPage: SettingsPage
   settings: Settings
   storagePersisted: boolean | null
-  noteCount: number
+  notes: Note[]
+  trash: DeletedItem[]
+  now: number
   snippetCount: number
   onChange: (changes: Partial<Settings>) => void
   onExport: () => void
@@ -90,52 +99,75 @@ interface SettingsPanelProps {
   onClose: () => void
 }
 
-export function SettingsPanel({ settings, storagePersisted, noteCount, snippetCount, onChange, onExport, onImport, onClose }: SettingsPanelProps) {
-  useEscape(onClose)
+export function SettingsPanel({ initialPage, settings, storagePersisted, notes, trash, now, snippetCount, onChange, onExport, onImport, onClose }: SettingsPanelProps) {
+  const [page, setPage] = useState(initialPage)
+  const back = () => setPage('Settings')
+  useEscape(page === 'Settings' ? onClose : back)
+  const noteCount = notes.length
 
   return (
     <div className="overlay" onMouseDown={onClose}>
-      <div className="settings" role="dialog" aria-modal="true" aria-label="Settings" onMouseDown={(event) => event.stopPropagation()}>
+      <div className="settings" role="dialog" aria-modal="true" aria-label={page} onMouseDown={(event) => event.stopPropagation()}>
         <div className="settings-head">
-          <h2>Settings</h2>
-          <button className="icon-button" onClick={onClose} aria-label="Close settings" autoFocus>
+          {page !== 'Settings' && <button className="icon-button" onClick={back} aria-label="Back to settings" autoFocus><Icon name="back" /></button>}
+          <h2>{page}</h2>
+          <button className="icon-button" onClick={onClose} aria-label="Close settings" autoFocus={page === 'Settings'}>
             <Icon name="close" />
           </button>
         </div>
 
-        <Segmented label="Theme" choices={THEMES} value={settings.theme} onChange={(theme) => onChange({ theme })} />
-        <Swatches value={settings.accent} onChange={(accent) => onChange({ accent })} />
-        <Segmented label="Writing font" choices={FONTS} value={settings.font} onChange={(font) => onChange({ font })} />
-        <Segmented
-          label="Preview snippets"
-          choices={PREVIEW_HIGHLIGHTS}
-          value={settings.previewHighlights ? 'tinted' : 'plain'}
-          onChange={(value) => onChange({ previewHighlights: value === 'tinted' })}
-        />
-        <Segmented label="Sidebar notes" choices={NOTE_GROUPINGS} value={settings.noteGrouping} onChange={(noteGrouping) => onChange({ noteGrouping })} />
-
-        <div className="settings-section">
-          <h3>Your library</h3>
-          <p className="settings-note">
-            {noteCount} {noteCount === 1 ? 'note' : 'notes'} and {snippetCount} {snippetCount === 1 ? 'snippet' : 'snippets'}, stored only in this browser. Zenpad has
-            no server and never sends your writing anywhere.
-          </p>
-          <p className="settings-note">
-            {storagePersisted
-              ? 'This browser has agreed to keep your library safe from automatic cleanup.'
-              : 'This browser may clear site data when space runs low. Export a backup now and then to be safe.'}
-          </p>
-          <div className="settings-actions">
-            <button className="soft-button" onClick={onExport}>
-              <Icon name="download" size={16} />
-              Export backup
-            </button>
-            <button className="soft-button" onClick={onImport}>
-              <Icon name="upload" size={16} />
-              Import backup
-            </button>
+        {page === 'Note expiration' ? (
+          <ExpirationSettings days={settings.noteDays} onChange={(noteDays) => onChange({ noteDays })} notes={notes} now={now} />
+        ) : page === 'Recently Deleted' ? (
+          <RecentlyDeleted trash={trash} now={now} />
+        ) : page === 'Your library' ? (
+          <div className="library-info">
+            <p className="settings-note">
+              {noteCount} {noteCount === 1 ? 'note' : 'notes'} and {snippetCount} {snippetCount === 1 ? 'snippet' : 'snippets'}, stored only in this browser. Zenpad has
+              no server and never sends your writing anywhere.
+            </p>
+            <p className="settings-note">
+              {storagePersisted
+                ? 'This browser has agreed to keep your library safe from automatic cleanup.'
+                : 'This browser may clear site data when space runs low. Export a backup now and then to be safe.'}
+            </p>
+            <div className="settings-actions">
+              <button className="soft-button" onClick={onExport}>
+                <Icon name="download" size={16} />
+                Export backup
+              </button>
+              <button className="soft-button" onClick={onImport}>
+                <Icon name="upload" size={16} />
+                Import backup
+              </button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <>
+            <Segmented label="Theme" choices={THEMES} value={settings.theme} onChange={(theme) => onChange({ theme })} />
+            <Swatches value={settings.accent} onChange={(accent) => onChange({ accent })} />
+            <Segmented label="Writing font" choices={FONTS} value={settings.font} onChange={(font) => onChange({ font })} />
+            <Segmented
+              label="Preview snippets"
+              choices={PREVIEW_HIGHLIGHTS}
+              value={settings.previewHighlights ? 'tinted' : 'plain'}
+              onChange={(value) => onChange({ previewHighlights: value === 'tinted' })}
+            />
+            <Segmented label="Sidebar notes" choices={NOTE_GROUPINGS} value={settings.noteGrouping} onChange={(noteGrouping) => onChange({ noteGrouping })} />
+
+            <div className="settings-links">
+              <button className="settings-link" onClick={() => setPage('Note expiration')}>
+                <Icon name="clock" size={16} /> Note expiration <span>{duration(settings.noteDays)}</span><Icon name="chevron" size={16} />
+              </button>
+              <button className="settings-link" onClick={() => setPage('Recently Deleted')}>
+                <Icon name="trash" size={16} /> Recently Deleted <span>{trash.length}</span><Icon name="chevron" size={16} />
+              </button>
+              <button className="settings-link" onClick={() => setPage('Your library')}>
+                <Icon name="download" size={16} /> Your library <span>Backups</span><Icon name="chevron" size={16} />
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   )

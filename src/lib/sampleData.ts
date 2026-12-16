@@ -405,7 +405,9 @@ export function buildSampleLibrary(now: number, newId: () => string = () => cryp
       createdAt: now - age,
       updatedAt: now - age,
     })),
-    notes: SAMPLE_NOTES.map(({ body, age, favorite }) => ({
+    notes: SAMPLE_NOTES.map(({ body, age, favorite }, index) => ({
+      ttlDays: favorite ? 0 : index % 2 ? 14 : 30,
+      ttlStart: now,
       id: newId(),
       body,
       createdAt: now - age,

@@ -9,8 +9,7 @@ import {
   isSnippetNameTaken,
   readDocumentBody,
   renameSnippet,
-  restoreNote,
-  restoreSnippet,
+  recoverItem,
   uniqueSnippetName,
 } from '../lib/library'
 import { readLastOpened, writeLastOpened } from '../lib/settings'
@@ -39,6 +38,7 @@ function errorMessage(error: unknown): string {
 export function useWorkspace(
   { notes, snippets }: Library,
   showToast: ShowToast,
+  noteDays: number,
   syncEditorText: (key: string, body: string) => void,
 ) {
   const [openDoc, setOpenDoc] = useState<DocumentRef | null>(null)
@@ -127,7 +127,7 @@ export function useWorkspace(
         showToast('You already have a blank note open.')
         return
       }
-      const note = await createNote()
+      const note = await createNote('', noteDays)
       await openDocument({ kind: 'note', id: note.id })
     })
   }
@@ -158,11 +158,11 @@ export function useWorkspace(
     })
   }
 
-  async function openMostRecentNote(except?: string) {
+  const openMostRecentNote = useCallback(async (except?: string) => {
     const recent = (await db.notes.orderBy('updatedAt').reverse().toArray()).find((note) => note.id !== except)
-    const note = recent ?? (await createNote())
+    const note = recent ?? (await createNote('', noteDays))
     await openDocument({ kind: 'note', id: note.id })
-  }
+  }, [noteDays, openDocument])
 
   function useSavedVersion() {
     const doc = openDocRef.current
@@ -183,7 +183,7 @@ export function useWorkspace(
       if (!doc || !conflict || conflict.storedBody !== undefined) return
       const draft = textRef.current
       try {
-        const note = await createNote(draft)
+        const note = await createNote(draft, noteDays)
         if (openDocRef.current !== doc || textRef.current !== draft) {
           showToast('Saved a copy of the draft as a new note.')
           return
@@ -207,9 +207,9 @@ export function useWorkspace(
       showToast('Note deleted.', {
         label: 'Undo',
         run: () =>
-          void restoreNote(note).then(() => {
-            if (wasOpen) return openDocument({ kind: 'note', id: note.id })
-          }),
+          void recoverItem(note.key).then((id) => {
+            if (wasOpen) return openDocument({ kind: 'note', id })
+          }).catch((error) => showToast(errorMessage(error))),
       })
       return
     }
@@ -222,9 +222,9 @@ export function useWorkspace(
     showToast(`Deleted @${snippet.name}.`, {
       label: 'Undo',
       run: () =>
-        void restoreSnippet(snippet).then(() => {
-          if (wasOpen) return openDocument({ kind: 'snippet', id: snippet.id })
-        }),
+        void recoverItem(snippet.key).then((id) => {
+          if (wasOpen) return openDocument({ kind: 'snippet', id })
+        }).catch((error) => showToast(errorMessage(error))),
     })
   }
 
@@ -296,6 +296,7 @@ export function useWorkspace(
     flush,
     openDocument,
     openInitialDocument,
+    openMostRecentNote,
     handleChange,
     newNote,
     newSnippet,
