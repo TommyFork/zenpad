@@ -9,6 +9,8 @@ export interface Note {
   // Missing on legacy notes. Zero explicitly keeps a note forever.
   ttlDays?: number
   ttlStart?: number
+  // Imports and restores restart the timer without changing the lifespan choice.
+  ttlUpdatedAt?: number
 }
 
 export interface Snippet {

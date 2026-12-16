@@ -82,7 +82,7 @@ Zenpad checks on launch, while open, and when you return. Expired notes and manu
 
 ## Your data
 
-Notes and snippets live in this browser's IndexedDB and never leave it. Clearing site data can delete them, so **export a backup** from **Settings → Your library** now and then. Importing a backup merges it, and the newer copy of each note or snippet wins.
+Notes and snippets live in this browser's IndexedDB and never leave it. Clearing site data can delete them, so **export a backup** from **Settings → Your library** now and then. Importing a backup keeps the newest text for each note or snippet. Note lifespans merge separately, so a newer lifespan choice survives even if the text was edited elsewhere.
 
 ## Development
 

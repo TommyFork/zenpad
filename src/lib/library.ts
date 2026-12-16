@@ -7,7 +7,7 @@ import { WELCOME_NOTE, WELCOME_SNIPPETS } from './welcome'
 
 export async function createNote(body = '', ttlDays = 30): Promise<Note> {
   const now = Date.now()
-  const note: Note = { id: crypto.randomUUID(), body, createdAt: now, updatedAt: now, ttlDays }
+  const note: Note = { id: crypto.randomUUID(), body, createdAt: now, updatedAt: now, ttlDays, ttlUpdatedAt: now }
   await db.notes.add(note)
   return note
 }
@@ -179,6 +179,7 @@ export async function setLifespan(ids: string[], days: number, mode: 'single' | 
   await db.notes.where('id').anyOf(ids).modify((note) => {
     if (mode !== 'single' && note.ttlDays !== undefined) return false
     note.ttlDays = days
+    note.ttlUpdatedAt = now
     note.ttlStart = mode === 'edited' ? note.updatedAt : now
   })
 }

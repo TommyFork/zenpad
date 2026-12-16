@@ -55,3 +55,33 @@ describe('planMerge', () => {
     expect(plan.replacedSnippetIds).toEqual(['old'])
   })
 })
+
+describe('merging note lifespans', () => {
+  const timed = { ...note('a', 10), ttlDays: 14, ttlUpdatedAt: 5, ttlStart: 50 }
+  const kept = { ...note('a', 10), ttlDays: 0, ttlUpdatedAt: 20, ttlStart: 20 }
+
+  function merge(local: Note, incoming: Note) {
+    const backup = parseBackup(JSON.stringify(createBackup([incoming], [])))
+    return planMerge({ notes: [local], snippets: [] }, backup).notes
+  }
+
+  it('imports Keep forever without a text edit even after a local timer restart', () => {
+    expect(merge(timed, kept)).toEqual([kept])
+    expect(merge(kept, timed)).toEqual([])
+    expect(merge(kept, kept)).toEqual([])
+  })
+
+  it('combines newer text with a newer lifespan from the other copy in either direction', () => {
+    const edited = { ...timed, body: 'new text', updatedAt: 30, favorite: true }
+    const expected = { ...kept, body: edited.body, updatedAt: 30, favorite: true }
+    expect(merge(edited, kept)).toEqual([expected])
+    expect(merge(kept, edited)).toEqual([expected])
+  })
+
+  it('accepts a later switch back to expiration and protects it from legacy backups', () => {
+    const changed = { ...timed, ttlUpdatedAt: 40, ttlStart: 10 }
+    expect(merge(kept, changed)).toEqual([changed])
+    expect(merge(changed, note('a', 60))).toEqual([{ ...changed, updatedAt: 60 }])
+    expect(merge(note('a', 10), { ...changed, ttlUpdatedAt: undefined })).toHaveLength(1)
+  })
+})
