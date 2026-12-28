@@ -1,3 +1,4 @@
+import { blockSource } from './blocks'
 import {
   autocompletion,
   closeCompletion,
@@ -83,7 +84,7 @@ export function snippetCompletion(onCreateSnippet: (name: string) => void) {
 
   return [
     autocompletion({
-      override: [source, variableCompletionSource],
+      override: [blockSource, source, variableCompletionSource],
       optionClass: (completion) => (completion.type ? `cm-completion-${completion.type}` : ''),
       // Shown on the highlighted snippet only, so the list stays quiet.
       addToOptions: [

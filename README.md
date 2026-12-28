@@ -29,7 +29,7 @@ Zenpad was built for writing AI prompts, but it works for any writing where you 
 - **Nested lists.** Mix numbered (`3.`), lettered (`a.`), and bulleted (`-`) items on consecutive lines. The editor and preview show sublists indented, and `4.` lines back up with `3.` after a sublist. Press `Enter` for another item at the same level, `Tab` to nest it under the previous item, and `Shift+Tab` to move it back up one level. `Enter` on an empty item moves up a level or ends the list at the root. On a fresh line, you can also clear the marker with `Backspace` and type a different kind to start a sublist. Pasted lists keep their original spacing; sublists you start with a new marker are saved with indentation.
 - **Checklists.** Write `- [ ]` or press `⌘ ⇧ L` to turn lines into a checklist, then click a circle to check it off. The status bar shows how far along the note is, and in the sidebar a small pie fills in beside the count of done tasks, turning into a check mark once every one is done.
 - **Comments.** Start a line with `//` to leave a note to yourself. Comments stay in the note but are left out when you preview or copy. `⌘ /` comments out the selected lines, or uncomments them.
-- **Preview and copy.** See the note exactly as it will be copied, with every snippet and variable filled in.
+- **Preview and copy.** Preview formatted notes with snippets and variables filled in. Copy keeps the Markdown and substitutes a text summary for each board.
 - **Snippet map.** An interactive graph of your snippets and the notes that use them.
 - **Grouped by date.** The sidebar lists notes under Today, Yesterday, Previous 7 days, Previous 30 days, then by month and year. Click a heading to collapse it. Switch to one list with the button beside Notes, or in Settings.
 - **Search and commands.** `⌘ K` finds any note or snippet and runs any command. Results are ranked by best match across all three, with title hits first, then initials (`tfm` finds "Toggle focus mode"), then matches in the text.
@@ -37,10 +37,27 @@ Zenpad was built for writing AI prompts, but it works for any writing where you 
 - **Private by design.** No server, no accounts, no analytics, and a strict Content Security Policy that blocks network requests.
 - **Works offline.** Install it as an app (PWA). Light and dark themes, plus serif, sans, and mono fonts.
 
+## Planning and whiteboards
+
+Type `/` at the start of a line to choose a heading, list, quote, code block, divider or whiteboard. The editor renders common Markdown as you type. Paste from a formatted source to convert headings, emphasis, links and lists into Markdown. Plain text pastes keep their line breaks.
+
+Hover beside a line and drag the dotted handle to reorder it. Click the handle to select the block. A heading moves with its section. Select several lines to move them together.
+
+Click **Insert whiteboard** in the top bar or choose `/whiteboard`. Start in an empty note for a board on its own. Select lines and choose **Board** to copy each idea onto a sticky note. Click a board preview to reopen it.
+
+- Draw with **Pen**, add shapes or images, and drag objects with **Move**. Drag empty space to pan, scroll to zoom, or use **Fit**.
+- With **Sticky** or **Text**, click to write. Press Enter to finish, Shift+Enter for another line, or Escape to cancel. Double-click text with **Move** to edit it.
+- **Split view** keeps the note visible for reference on larger screens. **Add outline** inserts board text below the board in top-to-bottom order.
+- Board edits save inside the note as an encoded Markdown comment and travel with JSON backups. **Save SVG** exports the drawing for other apps. Boards share the note's expiration settings.
+
 ## Keyboard
 
 | Keys | Action |
 | --- | --- |
+| `Alt ↑` / `Alt ↓` | Move a block or selected lines |
+| `⌘ ⇧ D` | Duplicate a block or selected lines |
+| `⌘ B` / `⌘ I` | Bold or italicize selected text |
+| `⌘ click` a web link | Open the link |
 | `⌘ K` | Search and commands |
 | `⌘ Enter` | Copy with snippets filled in |
 | `⌘ E` | Preview with snippets filled in, or back to editing |

@@ -1,3 +1,4 @@
+import { formatting } from '../editor/format'
 import { useEffect, useMemo, useRef } from 'react'
 import { markdownLanguage } from '@codemirror/lang-markdown'
 import { LanguageSupport } from '@codemirror/language'
@@ -119,6 +120,7 @@ export function NotePreview({ text, snippets, highlights, onOpenSnippet, onExit 
               return true
             },
           }),
+          formatting,
           zenAppearance,
         ],
       }),

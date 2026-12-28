@@ -1,3 +1,4 @@
+import { boardPattern } from './board'
 import { commentLines } from './comments'
 import { definitionLines, parseVariables, resolveVariables, substituteVariables } from './variables'
 
@@ -7,7 +8,7 @@ const PREVIEW_LENGTH = 120
 function meaningfulLines(body: string): string[] {
   // Variable definitions and comments often sit at the top of a note, but they aren't what it's about.
   const values = resolveVariables(parseVariables(body))
-  const lines = body.split('\n')
+  const lines = body.replace(boardPattern, 'Whiteboard').split('\n')
   const definitions = definitionLines(lines)
   const comments = commentLines(lines)
   return lines
@@ -27,12 +28,12 @@ export function notePreview(body: string): string {
 }
 
 export function countWords(text: string): number {
-  return text.match(/\S+/g)?.length ?? 0
+  return text.replace(boardPattern, '').match(/\S+/g)?.length ?? 0
 }
 
 // Rough rule of thumb for English text with modern LLM tokenizers.
 const CHARS_PER_TOKEN = 4
 
 export function estimateTokens(text: string): number {
-  return Math.ceil(text.length / CHARS_PER_TOKEN)
+  return Math.ceil(text.replace(boardPattern, '').length / CHARS_PER_TOKEN)
 }

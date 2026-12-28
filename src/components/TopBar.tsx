@@ -15,6 +15,7 @@ interface TopBarProps {
   onNewNote: () => void
   onReturn: () => void
   onTogglePreview: () => void
+  onBoard: () => void
   onCopy: () => void
   onDelete: () => void
   onToggleFavorite: () => void
@@ -32,6 +33,7 @@ export function TopBar({
   onNewNote,
   onReturn,
   onTogglePreview,
+  onBoard,
   onCopy,
   onDelete,
   onToggleFavorite,
@@ -65,6 +67,11 @@ export function TopBar({
       </div>
 
       <div className="topbar-end">
+        {!previewing && !isSnippet && (
+          <button className="icon-button" onClick={onBoard} aria-label="Insert whiteboard" title="Insert whiteboard  /whiteboard">
+            <Icon name="board" />
+          </button>
+        )}
         <button
           className={`preview-button${previewing ? ' is-active' : ''}`}
           onClick={onTogglePreview}

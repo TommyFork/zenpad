@@ -1,3 +1,4 @@
+import { boardSummary } from '../lib/board'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EditorDocument } from '../editor/Editor'
 import { db, type Note, type Snippet } from '../lib/db'
@@ -280,7 +281,7 @@ export function useWorkspace(
     if (openSnippet) bodies.set(openSnippet.name, textRef.current)
 
     const source = textRef.current
-    const copied = fillIn(source, bodies)
+    const copied = boardSummary(fillIn(source, bodies))
     // A note of only comments has nothing to copy either.
     if (copied.trim() === '') {
       showToast('Nothing to copy yet.')

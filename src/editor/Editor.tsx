@@ -1,3 +1,6 @@
+import { formatting, editing } from './format'
+import { blocks } from './blocks'
+import { insertBoard } from './whiteboard'
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown'
@@ -69,6 +72,7 @@ export interface EditorHandle {
   // Puts text at the cursor, over any selected text.
   insert: (text: string) => boolean
   // Turns the selected lines into a checklist, or back into plain lines.
+  whiteboard: () => void
   toggleChecklist: () => void
   // Turns the selected lines into comments, or back into text.
   toggleComment: () => void
@@ -155,6 +159,7 @@ export function Editor({
         view.focus()
         return true
       },
+      whiteboard() { if (viewRef.current) insertBoard(viewRef.current) },
       toggleChecklist() {
         const view = viewRef.current
         if (!view) return
@@ -216,6 +221,7 @@ export function Editor({
         const foldsChanged = foldedRanges(update.startState) !== foldedRanges(update.state)
         if (edited || (!update.docChanged && foldsChanged)) writeOpenBlocks(key, openBlockNames(update.state))
       }),
+      formatting, editing, blocks,
       zenAppearance,
     ]
     const view = new EditorView({ parent: host })

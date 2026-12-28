@@ -122,7 +122,7 @@ export default function App() {
   const [deleteTarget, setDeleteTarget] = useState<DocumentRef | null>(null)
   const [extracting, setExtracting] = useState<EditorSelection | null>(null)
   const {
-    ref: editorRef,
+    ref: editorRef, whiteboard,
     selection: editorSelection,
     replace: replaceInEditor,
     insert: insertInEditor,
@@ -419,6 +419,7 @@ export default function App() {
   const shortcuts = useRef<(event: KeyboardEvent) => void>(() => {})
   useEffect(() => {
     shortcuts.current = (event) => {
+      if (document.querySelector('.zp-board-dialog[open]')) return
       if (!hasModifier(event)) return
       // ⌘ ⇧ Enter checks off a task in the editor, rather than copying.
       if (event.shiftKey && event.code === 'Enter') return
@@ -457,6 +458,7 @@ export default function App() {
     { id: 'extract', label: 'Make a snippet from the selection', icon: 'at', shortcut: `${MOD_LABEL} ⌥ S`, run: startExtract },
     ...(openDoc && !previewing
       ? [
+          { id: 'whiteboard', label: 'Insert whiteboard', icon: 'plus' as const, run: whiteboard },
           { id: 'checklist', label: 'Make a checklist', icon: 'checklist' as const, shortcut: `${MOD_LABEL} ⇧ L`, run: toggleChecklist },
           { id: 'comment', label: 'Comment out lines (left out when copying)', icon: 'comment' as const, shortcut: `${MOD_LABEL} /`, run: toggleComment },
         ]
@@ -635,6 +637,7 @@ export default function App() {
           }}
           onNewNote={() => void workspace.newNote()}
           onReturn={() => workspace.returnTo && open(workspace.returnTo)}
+          onBoard={whiteboard}
           onTogglePreview={togglePreview}
           onCopy={() => void workspace.copyCurrent()}
           onDelete={() => requestDelete()}
