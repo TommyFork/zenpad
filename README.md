@@ -27,12 +27,16 @@ Zenpad was built for writing AI prompts, but it works for any writing where you 
 - **$variables.** Set `$branch = fix/login` once, or inline as `$branch{fix/login}`, and use `$branch` anywhere in the note. Snippets can use them too.
 - **Folded blocks.** Keep long context in a note without it taking over the page: put it between `$context = """` and `"""`, and it folds into a one-line chip. The text fills in right where the block sits, and `$context` repeats it anywhere else. Or paste the text, select it, and click **Fold away** to fold it in place.
 - **Nested lists.** Mix numbered (`3.`), lettered (`a.`), and bulleted (`-`) items on consecutive lines. The editor and preview show sublists indented, and `4.` lines back up with `3.` after a sublist. Press `Enter` for another item at the same level, `Tab` to nest it under the previous item, and `Shift+Tab` to move it back up one level. `Enter` on an empty item moves up a level or ends the list at the root. On a fresh line, you can also clear the marker with `Backspace` and type a different kind to start a sublist. Pasted lists keep their original spacing; sublists you start with a new marker are saved with indentation.
+- **Blocks you can move.** Hover beside any line and drag the handle to move it, or press `⌥ ↑` and `⌥ ↓`. Lists bring their children and renumber themselves, headings bring their section, and code and folded blocks stay whole. Click the handle to select the block.
+- **Paste with formatting.** Text copied from web pages, Google Docs, Word, Notion, or mail keeps its headings, lists, checkboxes, links, tables, and emphasis as Markdown. `⌘ ⇧ V` pastes plain text.
+- **Whiteboards.** Sketch, diagram, and brainstorm on an endless canvas (powered by [Excalidraw](https://github.com/excalidraw/excalidraw)). Type `/` on a new line to embed a whiteboard in a note, where it shows as a picture you click to open.
+- **Slash menu.** Type `/` at the start of a line for headings, lists, code, and whiteboards.
 - **Checklists.** Write `- [ ]` or press `⌘ ⇧ L` to turn lines into a checklist, then click a circle to check it off. The status bar shows how far along the note is, and in the sidebar a small pie fills in beside the count of done tasks, turning into a check mark once every one is done.
 - **Comments.** Start a line with `//` to leave a note to yourself. Comments stay in the note but are left out when you preview or copy. `⌘ /` comments out the selected lines, or uncomments them.
 - **Preview and copy.** See the note exactly as it will be copied, with every snippet and variable filled in.
 - **Snippet map.** An interactive graph of your snippets and the notes that use them.
 - **Grouped by date.** The sidebar lists notes under Today, Yesterday, Previous 7 days, Previous 30 days, then by month and year. Click a heading to collapse it. Switch to one list with the button beside Notes, or in Settings.
-- **Search and commands.** `⌘ K` finds any note or snippet and runs any command. Results are ranked by best match across all three, with title hits first, then initials (`tfm` finds "Toggle focus mode"), then matches in the text.
+- **Search and commands.** `⌘ K` finds any note, whiteboard, or snippet and runs any command. Results are ranked by best match across all of them, with title hits first, then initials (`tfm` finds "Toggle focus mode"), then matches in the text.
 - **Sync across windows.** Saved edits to notes and snippets appear in other Zenpad windows in the same browser profile, even offline. Each window can keep a different document open. A tab hidden for five minutes stops refreshing and catches up when you return. If you edit the same document in two windows at once, Zenpad pauses autosave in the conflicting window and lets you use the saved version or replace it with your draft. Your browser may warn you if you leave while a draft is still unsaved.
 - **Private by design.** No server, no accounts, no analytics, and a strict Content Security Policy that blocks network requests.
 - **Works offline.** Install it as an app (PWA). Light and dark themes, plus serif, sans, and mono fonts.
@@ -46,6 +50,9 @@ Zenpad was built for writing AI prompts, but it works for any writing where you 
 | `⌘ E` | Preview with snippets filled in, or back to editing |
 | `⌘ ⇧ L` | Turn the selected lines into a checklist, or back |
 | `⌘ ⇧ Enter` | Check off the task the cursor is on |
+| `⌥ ↑` / `⌥ ↓` | Move the block or selected lines up or down |
+| `/` on a new line | Insert a heading, list, code block, or whiteboard |
+| `⌘ ⇧ V` | Paste as plain text |
 | `⌘ /` | Turn the selected lines into comments, or back |
 | `⌘ \` | Show or hide the sidebar |
 | `⌘ ⌥ N` | New note |
@@ -72,6 +79,14 @@ On Windows and Linux, use `Ctrl` in place of `⌘`.
 - `Enter` carries a checklist on to the next line, and `Enter` on an empty task ends it. `Backspace` at the start of a task removes its box.
 - Progress counts every task in the note, nested ones included. Tasks inside fenced code blocks are left out.
 
+## Whiteboards
+
+- Start one from the sidebar, the command palette, or `/` in a note. A board can be embedded in several notes, and renaming it updates every card.
+- An embed is a line like `![Roadmap](board:…)`. Delete the line to take the board out of the note. The board itself stays in the sidebar.
+- Copying a note leaves its whiteboards out. To include the words on them, plus labeled arrows as `A → B`, set **Settings → Whiteboards in copies** to **Copy words**. `@snippets` and `$variables` written on a board fill in too.
+- **PNG** downloads the open board as an image. Whiteboards never expire, and deleted ones stay in **Recently Deleted** for 30 days.
+- On a whiteboard, keys like `R` and `⌘ Enter` belong to the drawing tools. Press `?` there to see them all.
+
 ## Note expiration
 
 New notes expire 30 days after the last edit. In **Settings → Note expiration**, choose 24 hours, 7 days, 14 days, 30 days, 90 days, a custom number of days, or **Keep forever**. The default only affects new notes. The sidebar shows the time left on each expiring note. Use the clock in the status bar to change an individual note and start its timer today. Reading or favoriting a note leaves its timer alone.
@@ -80,11 +95,11 @@ Existing notes stay forever unless you opt in. In Settings, start their timers t
 
 **Settings → All notes** lists every note in a table you can search and sort by title, word count, creation date, last edit, or expiry. Filter it to favorites (or not), notes created or edited today, in the past 7 or 30 days, or longer ago, notes expiring within 24 hours or 7 days, notes kept forever, and notes that use @snippets, hold a checklist with unfinished or all-finished tasks, or are empty. Bulk actions only touch the selected notes the filters show. Tick notes (shift-click selects a range) to favorite them, set their lifespan, or delete them together with one undo. Click a title to open the note. The command palette's **Manage all notes** opens it directly.
 
-Zenpad checks on launch, while open, and when you return. Expired notes and manually deleted notes and snippets stay in **Settings → Recently Deleted** for 30 days before permanent deletion. Restoring gives a note its full lifespan again. You can also undo a deletion immediately. If a snippet name has been reused, rename the active snippet before restoring the original. Backups exclude recently deleted items. Imported notes with a lifespan start a fresh timer.
+Zenpad checks on launch, while open, and when you return. Expired notes and manually deleted notes, whiteboards, and snippets stay in **Settings → Recently Deleted** for 30 days before permanent deletion. Restoring gives a note its full lifespan again. You can also undo a deletion immediately. If a snippet name has been reused, rename the active snippet before restoring the original. Backups exclude recently deleted items. Imported notes with a lifespan start a fresh timer.
 
 ## Your data
 
-Notes and snippets live in this browser's IndexedDB and never leave it. Clearing site data can delete them, so **export a backup** from **Settings → Your library** now and then. Importing a backup keeps the newest text for each note or snippet. Note lifespans merge separately, so a newer lifespan choice survives even if the text was edited elsewhere.
+Notes, whiteboards, and snippets live in this browser's IndexedDB and never leave it. Clearing site data can delete them, so **export a backup** from **Settings → Your library** now and then. Importing a backup keeps the newest version of each note, whiteboard, or snippet. Note lifespans merge separately, so a newer lifespan choice survives even if the text was edited elsewhere.
 
 ## Development
 
@@ -98,9 +113,9 @@ npm run build      # production build in dist/
 npm run test:e2e   # browser smoke tests (after npm run build)
 ```
 
-To fill a local library with test data, run **Add sample data** from the command palette (`⌘ K`) in `npm run dev`. It adds about 20 notes and 14 snippets, including nested snippets, variables, a snippet loop, and a missing reference. `npm run build:sample` makes a build that seeds the same data on first launch; pull request previews use it. The command is left out of production builds.
+To fill a local library with test data, run **Add sample data** from the command palette (`⌘ K`) in `npm run dev`. It adds about 20 notes and 14 snippets, plus two whiteboards, including nested snippets, variables, a snippet loop, and a missing reference. `npm run build:sample` makes a build that seeds the same data on first launch; pull request previews use it. The command is left out of production builds.
 
-Built with Vite, React, TypeScript, CodeMirror 6, and Dexie, and deployed to Cloudflare Pages from `main`. See [AGENTS.md](AGENTS.md) for the project layout, conventions, and CI.
+Built with Vite, React, TypeScript, CodeMirror 6, Excalidraw, and Dexie, and deployed to Cloudflare Pages from `main`. See [AGENTS.md](AGENTS.md) for the project layout, conventions, and CI.
 
 ## License
 

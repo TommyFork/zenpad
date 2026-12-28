@@ -1,4 +1,4 @@
-export type DocumentKind = 'note' | 'snippet'
+export type DocumentKind = 'note' | 'snippet' | 'board'
 
 export interface DocumentRef {
   kind: DocumentKind
@@ -11,7 +11,7 @@ export function documentKey(doc: DocumentRef): string {
 
 export function parseDocumentKey(key: string): DocumentRef | null {
   const [kind, id] = key.split(':')
-  if ((kind !== 'note' && kind !== 'snippet') || !id) return null
+  if ((kind !== 'note' && kind !== 'snippet' && kind !== 'board') || !id) return null
   return { kind, id }
 }
 

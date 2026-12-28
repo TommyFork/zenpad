@@ -21,6 +21,25 @@ describe('parseBackup', () => {
     expect(parseBackup(JSON.stringify(backup)).notes).toEqual(backup.notes)
   })
 
+  it('keeps whiteboards, but not previews that are not images', () => {
+    const board = { id: 'b1', title: 'Plan', body: '', createdAt: 0, updatedAt: 1, favorite: true, preview: 'data:image/webp;base64,AA' }
+    const backup = createBackup([], [], 42, [board, { ...board, id: 'b2', preview: 'https://example.com/track.png' }])
+    const { preview: _, ...withoutPreview } = board
+    expect(parseBackup(JSON.stringify(backup)).boards).toEqual([board, { ...withoutPreview, id: 'b2' }])
+  })
+
+  it('reads backups made before whiteboards', () => {
+    const { boards: _, ...older } = createBackup([note('n1', 1)], [], 42)
+    expect(parseBackup(JSON.stringify(older))).toEqual({ ...older, boards: [] })
+  })
+
+  it('merges whiteboards by newest edit', () => {
+    const board = (id: string, updatedAt: number) => ({ id, title: id, body: '', createdAt: 0, updatedAt })
+    const incoming = createBackup([], [], 42, [board('same', 1), board('newer', 5), board('added', 1)])
+    const plan = planMerge({ notes: [], snippets: [], boards: [board('same', 1), board('newer', 2)] }, incoming)
+    expect(plan.boards.map(({ id }) => id)).toEqual(['newer', 'added'])
+  })
+
   it('rejects files that are not JSON', () => {
     expect(() => parseBackup('not json')).toThrow(BackupError)
   })

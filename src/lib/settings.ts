@@ -4,7 +4,7 @@ import type { SnippetSort } from './snippets'
 export type Theme = 'system' | 'light' | 'dark'
 export type EditorFont = 'serif' | 'sans' | 'mono'
 export type Accent = 'lake' | 'sage' | 'clay' | 'plum' | 'graphite'
-export type SidebarSection = 'favorites' | 'notes' | 'snippets'
+export type SidebarSection = 'favorites' | 'notes' | 'boards' | 'snippets'
 export type NoteGrouping = 'none' | 'date'
 
 export interface Settings {
@@ -16,6 +16,8 @@ export interface Settings {
   sidebarOpen: boolean
   // Tints the text each snippet filled in when previewing a note.
   previewHighlights: boolean
+  // Writes out the words on embedded whiteboards when copying a note, rather than leaving the boards out.
+  copyBoardText: boolean
   collapsedSections: SidebarSection[]
   // Splits the Notes list under headings like Today, Yesterday, and Previous 7 days.
   noteGrouping: NoteGrouping
@@ -36,6 +38,7 @@ const DEFAULT_SETTINGS: Settings = {
   font: 'serif',
   sidebarOpen: true,
   previewHighlights: true,
+  copyBoardText: false,
   collapsedSections: [],
   noteGrouping: 'date',
   collapsedNoteGroups: [],

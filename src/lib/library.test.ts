@@ -1,10 +1,22 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db } from './db'
-import { createNote, deleteNotes, recoverItems, setNotesFavorite } from './library'
+import {
+  createBoard,
+  createNote,
+  deleteBoard,
+  deleteNotes,
+  exportLibrary,
+  importLibrary,
+  recoverItem,
+  recoverItems,
+  saveDocumentBody,
+  setBoardPreview,
+  setNotesFavorite,
+} from './library'
 
 beforeEach(async () => {
-  await Promise.all([db.notes.clear(), db.deleted.clear()])
+  await Promise.all([db.notes.clear(), db.boards.clear(), db.deleted.clear()])
 })
 
 describe('bulk note actions', () => {
@@ -29,5 +41,30 @@ describe('bulk note actions', () => {
     expect(result).toEqual({ ids: [note.id], failed: 1 })
     expect((await db.notes.get(note.id))?.body).toBe('keep me')
     expect(await db.deleted.count()).toBe(0)
+  })
+})
+
+describe('whiteboards', () => {
+  it('saves drawings and reports edits made elsewhere', async () => {
+    const board = await createBoard('Plan')
+    expect(await saveDocumentBody('board', board.id, '', 'one')).toBeNull()
+    expect(await saveDocumentBody('board', board.id, '', 'two')).toEqual({ storedBody: 'one' })
+  })
+
+  it('updates the preview without counting it as an edit', async () => {
+    const board = await createBoard('Plan')
+    await setBoardPreview(board.id, 'data:image/webp;base64,AA')
+    expect(await db.boards.get(board.id)).toEqual({ ...board, preview: 'data:image/webp;base64,AA' })
+  })
+
+  it('comes back from Recently Deleted and from a backup', async () => {
+    const board = await createBoard('Plan', 'drawing')
+    const backup = JSON.stringify(await exportLibrary())
+    const deleted = await deleteBoard(board.id)
+    expect(await db.boards.count()).toBe(0)
+    expect(await recoverItem(deleted!.key)).toBe(board.id)
+    await db.boards.clear()
+    expect((await importLibrary(backup)).boards).toBe(1)
+    expect(await db.boards.get(board.id)).toEqual(board)
   })
 })

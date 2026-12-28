@@ -21,9 +21,22 @@ export interface Snippet {
   updatedAt: number
 }
 
+export interface Board {
+  id: string
+  title: string
+  // The drawing in the .excalidraw file format, or an empty string for a blank board.
+  body: string
+  createdAt: number
+  updatedAt: number
+  favorite?: boolean
+  // A small image of the board as a data URL, shown where a note embeds it.
+  preview?: string
+}
+
 export type DeletedItem = { key: string; deletedAt: number } & (
   | { kind: 'note'; item: Note; expired: boolean }
   | { kind: 'snippet'; item: Snippet }
+  | { kind: 'board'; item: Board }
 )
 
 export interface MetaEntry {
@@ -34,6 +47,7 @@ export interface MetaEntry {
 export const db = new Dexie('zenpad') as Dexie & {
   notes: EntityTable<Note, 'id'>
   snippets: EntityTable<Snippet, 'id'>
+  boards: EntityTable<Board, 'id'>
   deleted: Table<DeletedItem, string>
   meta: EntityTable<MetaEntry, 'key'>
 }
@@ -53,3 +67,5 @@ db.version(2).stores({ deleted: 'key, deletedAt' }).upgrade(async (tx) => {
     await notes.delete(item.id)
   }
 })
+
+db.version(3).stores({ boards: 'id, updatedAt' })

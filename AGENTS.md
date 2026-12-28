@@ -4,9 +4,9 @@ Guidance for AI coding agents (Claude Code, Codex, Cursor, and others) working i
 
 ## Project
 
-Zenpad is a calm, local-first writing app with reusable `@snippets`. It is a static single-page app: no server, no accounts, no network requests. Notes and snippets live in the browser's IndexedDB via Dexie, and it installs as an offline PWA. It is deployed to Cloudflare Pages (https://zenpad.pages.dev) from `main`. See `README.md` for the user-facing feature list and keyboard shortcuts.
+Zenpad is a calm, local-first writing app with reusable `@snippets`. It is a static single-page app: no server, no accounts, no network requests. Notes, whiteboards, and snippets live in the browser's IndexedDB via Dexie, and it installs as an offline PWA. It is deployed to Cloudflare Pages (https://zenpad.pages.dev) from `main`. See `README.md` for the user-facing feature list and keyboard shortcuts.
 
-Stack: Vite, React 19, TypeScript, CodeMirror 6, Dexie, vite-plugin-pwa, Vitest, Playwright, oxlint, Wrangler.
+Stack: Vite, React 19, TypeScript, CodeMirror 6, Excalidraw, Dexie, vite-plugin-pwa, Vitest, Playwright, oxlint, Wrangler.
 
 ## Layout
 
@@ -17,11 +17,14 @@ src/
   index.css          global styles and theme variables
   app/               React hooks: workspace (open/create/rename/delete), autosave, toasts, focus mode
   components/        sidebar, top bar, status bar, command palette, settings, dialogs, note preview, snippet map
-  editor/            CodeMirror setup: @snippet chips, autocomplete, extract-to-snippet tooltip, theme
+  board/             whiteboard canvas (Excalidraw), loaded on demand
+  editor/            CodeMirror setup: @snippet chips, autocomplete and slash menu, block handles, rich paste,
+                     whiteboard cards, extract-to-snippet tooltip, theme
   lib/               pure logic and storage: Dexie schema, library CRUD, snippet parsing and expansion,
-                     snippet graph and layout, backups, settings, note titles and counts
+                     moving blocks, HTML to Markdown, whiteboard embeds and text, snippet graph and layout, backups, settings, note titles and counts
 e2e/                 Playwright smoke tests (*.e2e.ts) run against the production build
 public/              favicon and PWA icons (public/favicon.svg is also the logo in README.md)
+vendor/              stub that replaces Excalidraw's Mermaid importer (see Whiteboards below)
 docs/                README assets (preview.gif)
 vite.config.ts       build config, Content Security Policy, _headers file, PWA manifest
 wrangler.jsonc       Cloudflare Pages config
@@ -29,11 +32,13 @@ wrangler.jsonc       Cloudflare Pages config
 
 Where things live:
 
-- **Storage.** `src/lib/db.ts` defines the Dexie schema (`notes`, `snippets`, `meta`). `src/lib/library.ts` holds all reads and writes; UI code should go through it rather than calling `db` directly where a helper exists.
+- **Storage.** `src/lib/db.ts` defines the Dexie schema (`notes`, `snippets`, `boards`, `deleted`, `meta`). `src/lib/library.ts` holds all reads and writes; UI code should go through it rather than calling `db` directly where a helper exists.
 - **Snippets.** `src/lib/snippets.ts` owns the `@name` token pattern, name validation, expansion (with loop detection), and renaming references. Keep snippet rules there so the editor, preview, copy, and graph all agree.
+- **Blocks.** Notes stay plain text. `src/lib/blocks.ts` works out blocks from lines and plans moves; `src/editor/blockHandles.ts` is only the handle and keys.
+- **Whiteboards.** A board's `body` is a `.excalidraw` JSON string (empty when blank), so it shares autosave, conflict checks, and window sync with notes. `src/lib/boards.ts` owns the `![title](board:id)` embed and what copying does with it. Only import from `src/board/` lazily, since Excalidraw is large. `excalidrawAssets()` in `vite.config.ts` self-hosts its fonts and removes its CDN fallback, and `package.json` overrides swap its Mermaid importer for `vendor/mermaid-to-excalidraw`. Recheck all of these when upgrading Excalidraw.
 - **Settings.** UI preferences and the last opened document live in `localStorage` (`src/lib/settings.ts`), not IndexedDB. New settings need a default in `DEFAULT_SETTINGS`, since stored settings are merged over the defaults.
 - **Sample data.** `src/lib/sampleData.ts` holds the test library. The "Add sample data" command shows in dev and in `--mode sample` builds (`.env.sample` sets `VITE_SAMPLE_DATA`), and is compiled out of production. Keep it covering edge cases when you add features.
-- **Backups.** `src/lib/backup.ts` defines the export format (`format: 'zenpad-backup'`, `version: 1`). Importing merges, and the newer copy of each note or snippet wins.
+- **Backups.** `src/lib/backup.ts` defines the export format (`format: 'zenpad-backup'`, `version: 1`). Importing merges, and the newer copy of each note, whiteboard, or snippet wins. `boards` is missing from older files.
 
 ## Commands
 
@@ -62,7 +67,7 @@ Before opening a PR, run `npm run typecheck`, `npm run lint`, `npm test`, `npm r
 `.github/workflows/ci.yml` runs on every pull request and on pushes to `main`:
 
 - **check**: typecheck, lint with `--deny-warnings`, unit tests, and `npm audit --omit=dev --audit-level=high`.
-- **build**: production build, then the Playwright smoke tests (console errors, CSP violations, persistence across reload, offline load, snippet map).
+- **build**: production build, then the Playwright smoke tests (console errors, CSP violations, persistence across reload, offline load, snippet map, pasting, moving blocks, whiteboards).
 - **node-compat** (`main` only): unit tests and build on Node 20.19 and 22.
 - **deploy** (`main` only): deploys the exact `dist/` the smoke tests ran against.
 

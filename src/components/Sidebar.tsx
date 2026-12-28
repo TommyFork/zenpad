@@ -3,7 +3,7 @@ import { useMemo, type CSSProperties, type ReactNode } from 'react'
 import { isSameDocument, type DocumentRef } from '../app/documents'
 import { MOD_LABEL } from '../app/keys'
 import { useNow } from '../app/useNow'
-import type { Note, Snippet } from '../lib/db'
+import type { Board, Note, Snippet } from '../lib/db'
 import { notePreview, noteTitle } from '../lib/notes'
 import type { NoteGrouping, SidebarSection } from '../lib/settings'
 import { buildSnippetTree, snippetAncestors, type SnippetNode, type SnippetSort } from '../lib/snippets'
@@ -33,6 +33,7 @@ function usageLabel(count: number): string {
 
 interface SidebarProps {
   notes: Note[]
+  boards: Board[]
   snippets: Snippet[]
   openDoc: DocumentRef | null
   collapsedSections: SidebarSection[]
@@ -51,6 +52,7 @@ interface SidebarProps {
   onDelete: (doc: DocumentRef) => void
   onNewNote: () => void
   onNewSnippet: () => void
+  onNewBoard: () => void
   onShowMap: () => void
   onSearch: () => void
   onSettings: () => void
@@ -94,6 +96,7 @@ function Section({ id, title, collapsed, onToggle, action, children }: SectionPr
 
 export function Sidebar({
   notes,
+  boards,
   snippets,
   openDoc,
   collapsedSections,
@@ -112,6 +115,7 @@ export function Sidebar({
   onDelete,
   onNewNote,
   onNewSnippet,
+  onNewBoard,
   onShowMap,
   onSearch,
   onSettings,
@@ -121,6 +125,8 @@ export function Sidebar({
   const now = useNow(RELATIVE_TIME_REFRESH_MS)
   const favorites = notes.filter((note) => note.favorite)
   const otherNotes = notes.filter((note) => !note.favorite)
+  const favoriteBoards = boards.filter((board) => board.favorite)
+  const otherBoards = boards.filter((board) => !board.favorite)
   const isCollapsed = (section: SidebarSection) => collapsedSections.includes(section)
   const snippetTree = useMemo(
     () => buildSnippetTree(snippets, snippetParents, snippetSort, referenceCounts),
@@ -191,6 +197,32 @@ export function Sidebar({
                   )}
                 </button>
                 {deleteButton(doc, `note “${noteTitle(note.body)}”`)}
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    )
+  }
+
+  function boardList(list: Board[]) {
+    return (
+      <ul className="doc-list">
+        {list.map((board) => {
+          const doc: DocumentRef = { kind: 'board', id: board.id }
+          return (
+            <li key={board.id} className="doc-row">
+              <div className="doc-entry">
+                <button className="doc-item" aria-current={isSameDocument(openDoc, doc) ? 'page' : undefined} onClick={() => onOpen(doc)}>
+                  <span className="doc-item-row">
+                    <span className="doc-title board-title">
+                      <Icon name="board" size={14} />
+                      <span>{board.title}</span>
+                    </span>
+                    <time className="doc-time">{formatRelativeTime(board.updatedAt, now)}</time>
+                  </span>
+                </button>
+                {deleteButton(doc, `whiteboard “${board.title}”`)}
               </div>
             </li>
           )
@@ -303,9 +335,10 @@ export function Sidebar({
       </button>
 
       <div className="sidebar-scroll">
-        {favorites.length > 0 && (
+        {favorites.length + favoriteBoards.length > 0 && (
           <Section id="favorites" title="Favorites" collapsed={isCollapsed('favorites')} onToggle={onToggleSection}>
-            {noteList(favorites)}
+            {favorites.length > 0 && noteList(favorites)}
+            {favoriteBoards.length > 0 && boardList(favoriteBoards)}
           </Section>
         )}
 
@@ -338,6 +371,28 @@ export function Sidebar({
             groupedNoteList(otherNotes)
           ) : (
             noteList(otherNotes)
+          )}
+        </Section>
+
+        <Section
+          id="boards"
+          title="Whiteboards"
+          collapsed={isCollapsed('boards')}
+          onToggle={onToggleSection}
+          action={
+            <div className="section-actions">
+              <button className="icon-button small" onClick={onNewBoard} aria-label="New whiteboard" title="New whiteboard">
+                <Icon name="plus" size={16} />
+              </button>
+            </div>
+          }
+        >
+          {otherBoards.length > 0 ? (
+            boardList(otherBoards)
+          ) : (
+            <p className="section-empty">
+              {boards.length > 0 ? 'Every whiteboard is in Favorites.' : 'Sketch ideas on a board, then embed it in any note by typing / on a new line.'}
+            </p>
           )}
         </Section>
 
