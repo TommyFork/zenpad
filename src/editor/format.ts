@@ -1,7 +1,8 @@
+import { emphasisChange } from '../lib/emphasis'
 import { boardPattern } from '../lib/board'
 import { syntaxTree } from '@codemirror/language'
-import { Prec, StateField, type EditorState, type Range } from '@codemirror/state'
-import { Decoration, EditorView, keymap, WidgetType } from '@codemirror/view'
+import { Prec, StateField, type Text, type Range } from '@codemirror/state'
+import { Decoration, EditorView, keymap, WidgetType, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import TurndownService from 'turndown'
 import { parseTaskLine } from '../lib/tasks'
 import { boardDecoration } from './whiteboard'
@@ -15,14 +16,15 @@ class Bullet extends WidgetType {
   }
 }
 
-function render(state: EditorState, previous?: Map<string, WidgetType>) {
-  const boards = new Map<string, WidgetType>()
+function render(view: EditorView) {
+  const { state } = view
   const ranges: Range<Decoration>[] = []
   function hide(from: number, to: number, widget?: WidgetType) {
     if (to > from) ranges.push(Decoration.replace({ widget }).range(from, to))
   }
   const tree = syntaxTree(state)
-  tree.iterate({
+  for (const visible of view.visibleRanges) tree.iterate({
+    ...visible,
     enter({ name, from, to, node }) {
       const line = state.doc.lineAt(from)
       const afterSpace = to + Number(state.sliceDoc(to, to + 1) === ' ')
@@ -42,7 +44,8 @@ function render(state: EditorState, previous?: Map<string, WidgetType>) {
           hide(from, to)
           break
         case 'FencedCode':
-          for (let i = line.number; i <= state.doc.lineAt(to).number; i++) {
+          const last = state.doc.lineAt(Math.min(to, visible.to)).number
+          for (let i = state.doc.lineAt(Math.max(from, visible.from)).number; i <= last; i++) {
             ranges.push(Decoration.line({ class: 'zp-code' }).range(state.doc.line(i).from))
           }
           break
@@ -52,8 +55,7 @@ function render(state: EditorState, previous?: Map<string, WidgetType>) {
           break
         case 'Link': {
           const url = node.getChild('URL')
-          const end = node.firstChild?.nextSibling
-          let close = end
+          let close = node.firstChild?.nextSibling
           while (close && close.name !== 'LinkMark') close = close.nextSibling
           if (url && close && line.to >= to && close.from > from + 1) {
             hide(from, from + 1)
@@ -64,30 +66,65 @@ function render(state: EditorState, previous?: Map<string, WidgetType>) {
       }
     },
   })
-  for (const match of state.doc.toString().matchAll(boardPattern)) {
-    // Reuse decoded drawings while typing elsewhere in the note.
-    const widget = previous?.get(match[0]) ?? boardDecoration(match[1], match[0].length)
-    if (widget) {
-      boards.set(match[0], widget)
-      hide(match.index, match.index + match[0].length, widget)
-    }
-  }
   return {
-    boards,
     decorations: Decoration.set(ranges, true),
     atomic: Decoration.set(ranges.filter(r => r.from < r.to && !r.value.spec.class), true),
   }
 }
 
-const formatted = StateField.define({
-  create: render,
-  update(value, tr) {
-    return tr.docChanged || syntaxTree(tr.startState) !== syntaxTree(tr.state) ? render(tr.state, value.boards) : value
+const formatted = ViewPlugin.define(view => ({
+  ...render(view),
+  update(update: ViewUpdate) {
+    if (update.docChanged || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) {
+      Object.assign(this, render(update.view))
+    }
   },
-  provide: field => [EditorView.decorations.from(field, value => value.decorations), EditorView.atomicRanges.of(view => view.state.field(field).atomic)],
+}), {
+  decorations: plugin => plugin.decorations,
+  provide: plugin => EditorView.atomicRanges.of(view => view.plugin(plugin)?.atomic ?? Decoration.none),
+})
+
+// Keep tall board widgets in the state so CodeMirror can measure the viewport.
+// Map untouched ranges through edits without decoding or hashing their images.
+function scanBoards(doc: Text, first: number, last: number) {
+  const ranges: Range<Decoration>[] = []
+  let offset = doc.line(first).from
+  for (const line of doc.iterLines(first, last + 1)) {
+    if (line.includes('<!--zenboard:')) {
+      for (const match of line.matchAll(boardPattern)) {
+        const widget = boardDecoration(match[1], match[0].length)
+        const from = offset + match.index
+        if (widget) ranges.push(Decoration.replace({ widget }).range(from, from + match[0].length))
+      }
+    }
+    offset += line.length + 1
+  }
+  return ranges
+}
+
+const boards = StateField.define<DecorationSet>({
+  create: ({ doc }) => Decoration.set(scanBoards(doc, 1, doc.lines)),
+  update(value, tr) {
+    if (!tr.docChanged) return value
+    let mapped = value.map(tr.changes)
+    const doc = tr.newDoc
+    tr.changes.iterChangedRanges((_a, _b, from, to) => {
+      const first = doc.lineAt(from)
+      const last = doc.lineAt(to)
+      mapped = mapped.update({
+        filterFrom: first.from, filterTo: last.to,
+        filter: () => false,
+        add: scanBoards(doc, first.number, last.number),
+      })
+    })
+    return mapped
+  },
+  provide: field => [EditorView.decorations.from(field), EditorView.atomicRanges.of(view => view.state.field(field))],
 })
 
 const converter = new TurndownService({ headingStyle: 'atx', bulletListMarker: '-', codeBlockStyle: 'fenced', emDelimiter: '*' })
+converter.escape = text => text
+converter.addRule('image', { filter: 'img', replacement: () => '' })
 converter.remove(['script', 'style', 'iframe', 'object'])
 converter.addRule('strike', { filter: node => ['S','DEL','STRIKE'].includes(node.nodeName), replacement: text => '~~' + text + '~~' })
 converter.addRule('styled', {
@@ -102,21 +139,15 @@ converter.addRule('styled', {
 })
 
 export function wrap(view: EditorView, mark: string) {
-  const { from, to, empty } = view.state.selection.main
-  if (empty) return false
-  const text = view.state.sliceDoc(from, to)
-  const n = mark.length
-  const remove = from >= n && view.state.sliceDoc(from - n, from) === mark && view.state.sliceDoc(to, to + n) === mark
-  const anchor = from + (remove ? -n : n)
-  view.dispatch({
-    changes: remove ? { from: from - n, to: to + n, insert: text } : { from, to, insert: mark + text + mark },
-    selection: { anchor, head: anchor + text.length },
-  })
+  const change = emphasisChange(view.state, mark)
+  if (!change) return false
+  view.dispatch(change)
   view.focus()
   return true
 }
 
 export const formatting = [
+  boards,
   formatted,
   EditorView.domEventHandlers({
     click(event) {

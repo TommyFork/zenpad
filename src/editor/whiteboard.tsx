@@ -1,3 +1,4 @@
+import { blockWrapping } from './noteVariables'
 import { Drawing, Canvas } from './Canvas'
 import { bounds, colors, label, encode, decode, type Shape } from '../lib/board'
 import { createRoot, type Root } from 'react-dom/client'
@@ -8,22 +9,52 @@ function open(view: EditorView, from: number, initial: Shape[], length: number) 
   dialog.className = 'zp-board-dialog'
   dialog.setAttribute('aria-label', 'Whiteboard')
   document.body.append(dialog)
-  const root = createRoot(dialog)
+  const host = document.createElement('div')
+  host.style.height = '100%'
+  dialog.append(host)
+  const root = createRoot(host)
   let doc = view.state.doc
-  function save(items: Shape[]) {
-    if (view.state.doc !== doc || !view.dom.isConnected) return false
-    const to = from + length
-    const insert = encode(items)
+  let pending: Shape[] | undefined
+  let timer: number | undefined
+  const warning = document.createElement('p')
+  warning.setAttribute('role', 'alert')
+  warning.className = 'zp-board-warning'
+  function flush() {
+    window.clearTimeout(timer)
+    if (!pending) return true
+    if (view.state.doc !== doc || !view.dom.isConnected) {
+      warning.textContent = 'The note changed. Save your drawing as SVG before closing.'
+      dialog.append(warning)
+      return false
+    }
+    const insert = encode(pending)
+    pending = undefined
+    view.dispatch({ changes: { from, to: from + length, insert }, selection: { anchor: from + insert.length } })
     length = insert.length
-    view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length } })
     doc = view.state.doc
     return true
   }
-  root.render(<Canvas initial={initial} save={save} close={outline => {
+  // Batch strokes into one note edit. Flush before the app's autosave listeners.
+  function save(items: Shape[]) {
+    pending = items
+    window.clearTimeout(timer)
+    timer = window.setTimeout(flush, 800)
+  }
+  function close(outline?: string) {
+    if (!flush() && !window.confirm('Close without saving the latest drawing changes?')) return
     if (outline && view.state.doc === doc) view.dispatch({ changes: { from: doc.lineAt(from).to, insert: '\n' + outline } })
     dialog.close()
-  }} />)
+  }
+  window.addEventListener('pagehide', flush, true)
+  document.addEventListener('visibilitychange', flush, true)
+  root.render(<Canvas initial={initial} save={save} close={close} />)
+  dialog.oncancel = event => {
+    event.preventDefault()
+    close()
+  }
   dialog.onclose = () => {
+    window.removeEventListener('pagehide', flush, true)
+    document.removeEventListener('visibilitychange', flush, true)
     root.unmount()
     dialog.remove()
     if (view.state.doc === doc) {
@@ -68,6 +99,7 @@ export function boardDecoration(encoded: string, length: number) {
 }
 
 export function insertBoard(view: EditorView, from?: number, to?: number) {
+  if (!view.state.facet(blockWrapping)) return
   const { doc, selection: { main } } = view.state
   const line = doc.lineAt(main.to)
   const selected = from === undefined ? view.state.sliceDoc(main.from, main.to) : ''

@@ -2780,3 +2780,11 @@ kbd {
   color: #303842;
   resize: none;
 }
+.zp-board-warning {
+  position: absolute;
+  inset: auto 12px 76px;
+  padding: 12px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  box-shadow: var(--shadow-pop);
+}

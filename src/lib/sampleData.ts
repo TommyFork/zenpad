@@ -1,3 +1,4 @@
+import { colors, encode, label } from './board'
 import type { Note, Snippet } from './db'
 
 // Set by `vite build --mode sample` (see .env.sample), which PR previews use.
@@ -387,6 +388,19 @@ The example below is code, so it isn't counted:
 
 Kept around to check how older notes show up in the list.`,
     age: 400 * DAY,
+  },
+  {
+    age: 4 * DAY,
+    body: [
+      '# Launch workshop',
+      '## Ideas',
+      'Move the **sticky notes** around, then add an outline.',
+      encode(['Sketch the home page', 'Interview three readers'].map((text, i) => ({
+        tool: 'Sticky', x: 230 * i, y: 0, color: colors[i], ...label(text),
+      }))),
+      '## Follow-up',
+      '- [ ] Share the plan',
+    ].join('\n'),
   },
 ]
 

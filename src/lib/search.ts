@@ -1,3 +1,4 @@
+import { boardPattern } from './board'
 export interface SearchMatch {
   score: number
   // Indices into the label of the characters that matched, for highlighting.
@@ -103,7 +104,7 @@ export function matchItem(label: string, text: string, terms: string[]): SearchM
   // Snippet labels start with @, and people may or may not type it.
   const offset = label.startsWith('@') ? 1 : 0
   const foldedLabel = fold(label.slice(offset))
-  const foldedText = fold(text)
+  const foldedText = fold(text.replace(boardPattern, ''))
   const bare = terms.map((term, index) => (index === 0 && offset && term.startsWith('@') ? term.slice(1) : term)).filter(Boolean)
   if (bare.length === 0) return { score: LABEL_PREFIX, highlights: [] }
 

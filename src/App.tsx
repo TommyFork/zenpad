@@ -458,7 +458,7 @@ export default function App() {
     { id: 'extract', label: 'Make a snippet from the selection', icon: 'at', shortcut: `${MOD_LABEL} ⌥ S`, run: startExtract },
     ...(openDoc && !previewing
       ? [
-          { id: 'whiteboard', label: 'Insert whiteboard', icon: 'plus' as const, run: whiteboard },
+          ...(openNote ? [{ id: 'whiteboard', label: 'Insert whiteboard', icon: 'plus' as const, run: whiteboard }] : []),
           { id: 'checklist', label: 'Make a checklist', icon: 'checklist' as const, shortcut: `${MOD_LABEL} ⇧ L`, run: toggleChecklist },
           { id: 'comment', label: 'Comment out lines (left out when copying)', icon: 'comment' as const, shortcut: `${MOD_LABEL} /`, run: toggleComment },
         ]

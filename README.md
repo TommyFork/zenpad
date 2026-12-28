@@ -39,14 +39,17 @@ Zenpad was built for writing AI prompts, but it works for any writing where you 
 
 ## Planning and whiteboards
 
-Type `/` at the start of a line to choose a heading, list, quote, code block, divider or whiteboard. The editor renders common Markdown as you type. Paste from a formatted source to convert headings, emphasis, links and lists into Markdown. Plain text pastes keep their line breaks.
+Type `/` at the start of a line to choose a heading, list, quote, code block, divider or whiteboard. The editor renders common Markdown as you type. Paste from a formatted source to convert headings, emphasis, links and lists into Markdown. Plain text pastes keep their line breaks. Pasted HTML images are skipped.
 
-Hover beside a line and drag the dotted handle to reorder it. Click the handle to select the block. A heading moves with its section. Select several lines to move them together.
+Markdown delimiters and code fence languages stay hidden even at the caret. Arrow keys skip the whole marker, and Backspace can remove it in one step. Use the bold and italic shortcuts on a selection to toggle each style separately.
 
-Click **Insert whiteboard** in the top bar or choose `/whiteboard`. Start in an empty note for a board on its own. Select lines and choose **Board** to copy each idea onto a sticky note. Click a board preview to reopen it.
+Hover over a line or tap it on a touch screen, then drag the dotted handle to reorder it. Click the handle to select the block. A heading moves with its section. Alt+Up and Alt+Down swap sibling sections within the same parent. Select several lines to move them together.
+
+Whiteboards are available in notes only. Click **Insert whiteboard** in the top bar or choose `/whiteboard`. Start in an empty note for a board on its own. Select lines and choose **Board** to copy each idea onto a sticky note. Click a board preview to reopen it.
 
 - Draw with **Pen**, add shapes or images, and drag objects with **Move**. Drag empty space to pan, scroll to zoom, or use **Fit**.
-- With **Sticky** or **Text**, click to write. Press Enter to finish, Shift+Enter for another line, or Escape to cancel. Double-click text with **Move** to edit it.
+- With **Sticky** or **Text**, click to write. Press Enter to finish, Shift+Enter for another line, or Escape to cancel. Double-click text with **Move** to edit it. Clear the text and press Enter to remove the item. Undo restores it.
+- **Image** accepts PNG, JPEG and WebP files up to 5 MB. Zenpad resizes images locally and limits each encoded image to 1 MB. Drawing, positioning and editing canvas objects require a pointer or touch screen.
 - **Split view** keeps the note visible for reference on larger screens. **Add outline** inserts board text below the board in top-to-bottom order.
 - Board edits save inside the note as an encoded Markdown comment and travel with JSON backups. **Save SVG** exports the drawing for other apps. Boards share the note's expiration settings.
 

@@ -1,3 +1,4 @@
+import { boardPattern } from './board'
 import { linesOutsideFences, LIST_MARKER, markerKind } from './lists'
 
 // Task lists use Markdown checkboxes, including on Zenpad's lettered list items.
@@ -62,7 +63,7 @@ export function parseTasks(text: string): TaskLine[] {
 }
 
 export function taskProgress(text: string): TaskProgress | null {
-  const tasks = parseTasks(text)
+  const tasks = parseTasks(text.replace(boardPattern, ''))
   if (tasks.length === 0) return null
   return { done: tasks.filter((task) => task.checked).length, total: tasks.length }
 }

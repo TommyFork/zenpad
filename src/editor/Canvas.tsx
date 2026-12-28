@@ -29,14 +29,16 @@ export function Drawing({ items }: { items: Shape[] }) {
   </g>
 }
 
-export function Canvas({ initial, save, close }: { initial: Shape[], save: (items: Shape[]) => boolean, close: (outline?: string) => void }) {
+export function Canvas({ initial, save, close }: { initial: Shape[], save: (items: Shape[]) => void, close: (outline?: string) => void }) {
   const [items, setItems] = useState(initial)
   const [tool, setTool] = useState<Tool>('Move')
   const [color, setColor] = useState(colors[0])
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 50, y: 50 })
   const [draft, setDraft] = useState<{ index: number, item: Shape, left: number, top: number } | null>(null)
-  const [error, setError] = useState(false)
+  const [imageError, setImageError] = useState('')
+  const picker = useRef<HTMLInputElement>(null)
+  const [loading, setLoading] = useState(false)
   const [undo, setUndo] = useState<Shape[][]>([])
   const [redo, setRedo] = useState<Shape[][]>([])
   const svg = useRef<SVGSVGElement>(null)
@@ -47,7 +49,7 @@ export function Canvas({ initial, save, close }: { initial: Shape[], save: (item
       setRedo([])
     }
     setItems(next)
-    setError(!save(next))
+    save(next)
   }
   function step(back: boolean) {
     const stack = back ? undo : redo
@@ -76,9 +78,11 @@ export function Canvas({ initial, save, close }: { initial: Shape[], save: (item
     }
     if (tool !== 'Move' && tool !== 'Pan') {
       index = items.length
-      setItems([...items, { ...start, tool, color, w: 1, h: 1, points: tool === 'Pen' ? [{ x: 0, y: 0 }, { x: 0, y: 0 }] : undefined }])
+      setItems([...items, { ...start, tool, color, w: 0, h: 0, points: tool === 'Pen' ? [{ x: 0, y: 0 }, { x: 0, y: 0 }] : undefined }])
     }
-    e.currentTarget.setPointerCapture(e.pointerId)
+    // Capture on the shape so double-clicks still target its editable text.
+    const target = (e.target as Element).closest('[data-index]') ?? e.currentTarget
+    target.setPointerCapture(e.pointerId)
     drag.current = { start, index, before: items }
   }
   function move(e: PointerEvent<SVGSVGElement>) {
@@ -99,7 +103,18 @@ export function Canvas({ initial, save, close }: { initial: Shape[], save: (item
   function finish() {
     const gesture = drag.current
     drag.current = null
-    if (gesture && gesture.before !== items) commit(items, gesture.before)
+    if (!gesture || gesture.before === items) return
+    if (gesture.index === gesture.before.length) {
+      const shape = items[gesture.index]
+      const distance = shape.points
+        ? shape.points.some(p => Math.hypot(p.x, p.y) * zoom >= 4)
+        : Math.hypot(shape.w, shape.h) * zoom >= 4
+      if (!distance || (shape.tool !== 'Arrow' && !shape.points && (!shape.w || !shape.h))) {
+        setItems(gesture.before)
+        return
+      }
+    }
+    commit(items, gesture.before)
   }
   function scale(value: number, cx: number, cy: number) {
     const next = Math.max(.1, Math.min(5, value))
@@ -113,6 +128,39 @@ export function Canvas({ initial, save, close }: { initial: Shape[], save: (item
     setZoom(z)
     setPan({ x: (rect.width - w*z)/2 - x*z, y: (rect.height - h*z)/2 - y*z })
   }
+  async function addImage(file: File) {
+    setImageError('')
+    if (file.size > 5 * 1024 * 1024) {
+      setImageError('Choose an image smaller than 5 MB.')
+      return
+    }
+    setLoading(true)
+    let bitmap: ImageBitmap | undefined
+    try {
+      bitmap = await createImageBitmap(file)
+      const canvas = document.createElement('canvas')
+      const ratio = Math.min(1, 960 / Math.max(bitmap.width, bitmap.height))
+      canvas.width = Math.max(1, Math.round(bitmap.width * ratio))
+      canvas.height = Math.max(1, Math.round(bitmap.height * ratio))
+      canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+      const image = canvas.toDataURL('image/webp', 0.8)
+      if (image.length > 1024 * 1024) {
+        setImageError('This image takes too much space. Try a smaller image.')
+        return
+      }
+      if (!svg.current) return
+      commit([...items, {
+        tool: 'Box', image, color, x: (100 - pan.x) / zoom, y: (100 - pan.y) / zoom,
+        w: 300, h: 300 * bitmap.height / bitmap.width,
+      }])
+      setTool('Move')
+    } catch {
+      setImageError('Could not read the image. Choose a PNG, JPEG or WebP file.')
+    } finally {
+      bitmap?.close()
+      setLoading(false)
+    }
+  }
   function download() {
     const copy = svg.current!.cloneNode(true) as SVGSVGElement
     copy.firstElementChild?.removeAttribute('transform')
@@ -124,7 +172,7 @@ export function Canvas({ initial, save, close }: { initial: Shape[], save: (item
     link.click()
     setTimeout(() => URL.revokeObjectURL(link.href), 1000)
   }
-  return <div className="zp-canvas" onKeyDown={e => {
+  return <div className="zp-canvas" inert={loading} onKeyDown={e => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault()
       step(!e.shiftKey)
@@ -135,28 +183,21 @@ export function Canvas({ initial, save, close }: { initial: Shape[], save: (item
       <button onClick={() => step(true)} disabled={!undo.length}>Undo</button>
       <button onClick={() => step(false)} disabled={!redo.length}>Redo</button>
       <button onClick={download}>Save SVG</button>
-      <button disabled={!items.some(s => s.text) || error} onClick={() => close(items.filter(s => s.text).sort((a,b) => a.y-b.y || a.x-b.x).map(s => '- ' + s.text!.replace(/\n/g, ' ')).join('\n'))}>Add outline</button>
+      <button disabled={!items.some(s => s.text)} onClick={() => close(items.filter(s => s.text).sort((a,b) => a.y-b.y || a.x-b.x).map(s => '- ' + s.text!.replace(/\n/g, ' ')).join('\n'))}>Add outline</button>
       <button className="zp-done" onClick={() => close()}>Done</button>
     </header>
-    {error && <p role="alert">The note changed. Save your drawing as SVG before closing.</p>}
+    {imageError && <p role="alert">{imageError}</p>}
     <nav>
       {tools.map(t => <button key={t} aria-pressed={t === tool} onClick={() => setTool(t)}>{t}</button>)}
-      <label>Image<input type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={async e => {
+      <button onClick={() => picker.current?.click()}>Image</button>
+      <input type="file" ref={picker} hidden accept="image/png,image/jpeg,image/webp" onChange={e => {
         const file = e.target.files?.[0]
-        if (!file) return
-        const bitmap = await createImageBitmap(file)
-        const canvas = document.createElement('canvas')
-        const ratio = Math.min(1, 960 / Math.max(bitmap.width, bitmap.height))
-        canvas.width = bitmap.width*ratio
-        canvas.height = bitmap.height*ratio
-        canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-        commit([...items, { tool: 'Box', image: canvas.toDataURL('image/webp'), color, x: (100-pan.x)/zoom, y: (100-pan.y)/zoom, w: 300, h: 300*bitmap.height/bitmap.width }])
-        bitmap.close()
-        setTool('Move')
-      }} /></label>
+        e.target.value = ''
+        if (file) void addImage(file)
+      }} />
       {colors.map((c,i) => <button key={c} aria-label={['Slate','Green','Blue','Red','Gold'][i]} className="zp-color" aria-pressed={c === color} style={{ background: tool === 'Sticky' ? papers[i] : c }} onClick={() => setColor(c)} />)}
     </nav>
-    <svg ref={svg} style={{ backgroundPosition: pan.x + 'px ' + pan.y + 'px', backgroundSize: 24*zoom + 'px ' + 24*zoom + 'px', cursor: tool === 'Move' || tool === 'Pan' ? 'grab' : 'crosshair' }}
+    <svg ref={svg} role="img" aria-label="Whiteboard drawing area" style={{ backgroundPosition: pan.x + 'px ' + pan.y + 'px', backgroundSize: 24*zoom + 'px ' + 24*zoom + 'px', cursor: tool === 'Move' || tool === 'Pan' ? 'grab' : 'crosshair' }}
       onPointerDown={down} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish}
       onDoubleClick={e => {
         const index = Number((e.target as Element).closest('[data-index]')?.getAttribute('data-index') ?? -1)
@@ -183,7 +224,7 @@ export function Canvas({ initial, save, close }: { initial: Shape[], save: (item
         e.stopPropagation()
         if (e.key === 'Escape') {
           e.preventDefault()
-          e.currentTarget.value = ''
+          e.currentTarget.dataset.cancelled = 'true'
           e.currentTarget.blur()
         } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
           e.preventDefault()
@@ -192,7 +233,13 @@ export function Canvas({ initial, save, close }: { initial: Shape[], save: (item
       }}
       onBlur={e => {
         const text = e.currentTarget.value.trim()
-        if (text) {
+        if (e.currentTarget.dataset.cancelled) {
+          setDraft(null)
+          return
+        }
+        if (!text && items[draft.index]) {
+          commit(items.filter((_, i) => i !== draft.index))
+        } else if (text && text !== draft.item.text) {
           const next = items.slice()
           next[draft.index] = { ...draft.item, ...label(text) }
           commit(next)

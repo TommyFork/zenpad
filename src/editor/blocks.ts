@@ -1,6 +1,7 @@
-import { syntaxTree } from '@codemirror/language'
+import { block, move, shift } from '../lib/blocks'
+import { blockWrapping } from './noteVariables'
 import type { CompletionContext } from '@codemirror/autocomplete'
-import { Prec, type EditorState } from '@codemirror/state'
+import { Prec } from '@codemirror/state'
 import { EditorView, keymap, ViewPlugin } from '@codemirror/view'
 import { insertBoard } from './whiteboard'
 
@@ -20,7 +21,7 @@ export function blockSource(context: CompletionContext) {
       ['quote', 'Quotation', '> '],
       ['divider', 'Horizontal rule', '---\n'],
       ['code', 'Code block', '```\n\n```'],
-    ].map(([name, detail, insert]) => ({
+    ].filter(([name]) => name !== 'whiteboard' || context.state.facet(blockWrapping)).map(([name, detail, insert]) => ({
       label: '/' + name, detail,
       apply(view: EditorView, _: unknown, from: number, to: number) {
         if (name === 'whiteboard') return insertBoard(view, from, to)
@@ -30,54 +31,12 @@ export function blockSource(context: CompletionContext) {
   }
 }
 
-function block(state: EditorState, number: number) {
-  const { doc, selection: { main } } = state
-  const first = doc.lineAt(main.from).number
-  const last = doc.lineAt(Math.max(main.from, main.to - 1)).number
-  if (first !== last && first <= number && number <= last) return { start: first, end: last }
-  const tree = syntaxTree(state)
-  let node = tree.resolveInner(doc.line(number).from, 1)
-  while (node.parent && node.name !== 'FencedCode') node = node.parent
-  if (node.name === 'FencedCode') return { start: doc.lineAt(node.from).number, end: doc.lineAt(node.to).number }
-  const level = /^(#{1,6}) /.exec(doc.line(number).text)?.[1].length
-  let end = number
-  if (level) {
-    while (end < doc.lines) {
-      const next = /^(#{1,6}) /.exec(doc.line(end + 1).text)
-      if (next && next[1].length <= level && tree.resolveInner(doc.line(end + 1).from, 1).name === 'HeaderMark') break
-      end++
-    }
+function applyMove(view: EditorView, change: ReturnType<typeof move>) {
+  if (change) {
+    view.dispatch(change)
+    view.focus()
   }
-  return { start: number, end }
-}
-
-// Destination is the gap immediately before a line (lines + 1 means append).
-function move(view: EditorView, start: number, end: number, gap: number) {
-  const { doc } = view.state
-  if (gap < 1 || gap > doc.lines + 1 || (gap >= start && gap <= end + 1)) return true
-  const a = doc.line(start).from
-  const b = doc.line(end).to
-  const text = doc.sliceString(a, b)
-  const up = gap < start
-  const from = up ? doc.line(gap).from : a
-  const to = up ? b : doc.line(gap - 1).to
-  const insert = up ? text + '\n' + doc.sliceString(from, a - 1) : doc.sliceString(b + 1, to) + '\n' + text
-  const anchor = up ? from : to - text.length
-  view.dispatch({ changes: { from, to, insert }, selection: { anchor, head: anchor + text.length }, scrollIntoView: true })
-  view.focus()
   return true
-}
-
-function shift(view: EditorView, direction: number) {
-  const { state } = view
-  const { start, end } = block(state, state.doc.lineAt(state.selection.main.from).number)
-  let gap = direction < 0 ? start - 1 : end + 2
-  const heading = /^(#{1,6}) /.exec(state.doc.line(start).text)
-  if (heading && direction > 0 && end < state.doc.lines) gap = block(state, end + 1).end + 1
-  if (heading && direction < 0) {
-    while (gap > 1 && !state.doc.line(gap).text.startsWith(heading[0])) gap--
-  }
-  return move(view, start, end, gap)
 }
 
 const handles = ViewPlugin.define(view => {
@@ -120,7 +79,7 @@ const handles = ViewPlugin.define(view => {
     }
     grip.onpointerup = () => {
       if (doc !== view.state.doc) return
-      if (gap) move(view, start, end, gap)
+      if (gap) applyMove(view, move(view.state, start, end, gap))
       else {
         view.dispatch({ selection: { anchor: doc.line(start).from, head: doc.line(end).to } })
         view.focus()
@@ -132,14 +91,22 @@ const handles = ViewPlugin.define(view => {
     }
   }
   const hide = () => { grip.hidden = true }
+  function leave(event: PointerEvent) {
+    if (event.pointerType !== 'touch') hide()
+  }
+  function tap(event: PointerEvent) {
+    if (event.pointerType === 'touch' && event.target !== grip) hover(event)
+  }
+  view.dom.addEventListener('pointerup', tap)
   view.dom.addEventListener('pointermove', hover)
-  view.dom.addEventListener('pointerleave', hide)
+  view.dom.addEventListener('pointerleave', leave)
   view.scrollDOM.addEventListener('scroll', hide)
   return {
     update(update) { if (update.docChanged) hide() },
     destroy() {
       view.dom.removeEventListener('pointermove', hover)
-      view.dom.removeEventListener('pointerleave', hide)
+      view.dom.removeEventListener('pointerleave', leave)
+      view.dom.removeEventListener('pointerup', tap)
       view.scrollDOM.removeEventListener('scroll', hide)
       grip.remove()
       rule.remove()
@@ -157,6 +124,6 @@ export const blocks = [handles, Prec.highest(keymap.of([
     view.dispatch({ changes: { from: to, insert }, selection: { anchor: to + 1, head: to + insert.length }, scrollIntoView: true })
     return true
   } },
-  { key: 'Alt-ArrowUp', run: view => shift(view, -1) },
-  { key: 'Alt-ArrowDown', run: view => shift(view, 1) },
+  { key: 'Alt-ArrowUp', run: view => applyMove(view, shift(view.state, -1)) },
+  { key: 'Alt-ArrowDown', run: view => applyMove(view, shift(view.state, 1)) },
 ]))]

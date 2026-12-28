@@ -2,7 +2,7 @@ import { wrap } from './format'
 import { insertBoard } from './whiteboard'
 import { StateField, type EditorState } from '@codemirror/state'
 import { showTooltip, type EditorView, type Tooltip } from '@codemirror/view'
-import { canWrapSelection, wrapSelectionInBlock } from './noteVariables'
+import { blockWrapping, canWrapSelection, wrapSelectionInBlock } from './noteVariables'
 
 function tooltipButton(label: string, title: string, onClick: () => void): HTMLButtonElement {
   const button = document.createElement('button')
@@ -27,7 +27,8 @@ function selectionTooltip(state: EditorState, onExtract: () => void, onFolded: (
     create(view: EditorView) {
       const dom = document.createElement('div')
       dom.className = 'cm-extract-tooltip'
-      dom.append(tooltipButton('B', 'Bold', () => wrap(view, '**')), tooltipButton('I', 'Italic', () => wrap(view, '*')), tooltipButton('Board', 'Copy selection to sticky notes', () => insertBoard(view)))
+      dom.append(tooltipButton('B', 'Bold', () => wrap(view, '**')), tooltipButton('I', 'Italic', () => wrap(view, '*')))
+      if (state.facet(blockWrapping)) dom.append(tooltipButton('Board', 'Copy selection to sticky notes', () => insertBoard(view)))
       dom.append(tooltipButton('Make a snippet', 'Move the selected text into a new snippet', onExtract))
       if (foldable) {
         const fold = () => {
