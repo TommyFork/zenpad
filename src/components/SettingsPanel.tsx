@@ -29,6 +29,11 @@ const PREVIEW_HIGHLIGHTS: Choice<'tinted' | 'plain'>[] = [
   { value: 'plain', label: 'Plain' },
 ]
 
+const BOARD_COPY: Choice<'omit' | 'text'>[] = [
+  { value: 'omit', label: 'Leave out' },
+  { value: 'text', label: 'Copy words' },
+]
+
 const NOTE_GROUPINGS: Choice<NoteGrouping>[] = [
   { value: 'none', label: 'One list' },
   { value: 'date', label: 'By date' },
@@ -94,6 +99,7 @@ interface SettingsPanelProps {
   trash: DeletedItem[]
   now: number
   snippetCount: number
+  boardCount: number
   onChange: (changes: Partial<Settings>) => void
   onExport: () => void
   onImport: () => void
@@ -102,7 +108,7 @@ interface SettingsPanelProps {
   onClose: () => void
 }
 
-export function SettingsPanel({ initialPage, settings, storagePersisted, notes, trash, now, snippetCount, onChange, onExport, onImport, onOpenNote, onDeleteNotes, onClose }: SettingsPanelProps) {
+export function SettingsPanel({ initialPage, settings, storagePersisted, notes, trash, now, snippetCount, boardCount, onChange, onExport, onImport, onOpenNote, onDeleteNotes, onClose }: SettingsPanelProps) {
   const [page, setPage] = useState(initialPage)
   const back = () => setPage('Settings')
   useEscape(page === 'Settings' ? onClose : back)
@@ -128,7 +134,7 @@ export function SettingsPanel({ initialPage, settings, storagePersisted, notes, 
         ) : page === 'Your library' ? (
           <div className="library-info">
             <p className="settings-note">
-              {noteCount} {noteCount === 1 ? 'note' : 'notes'} and {snippetCount} {snippetCount === 1 ? 'snippet' : 'snippets'}, stored only in this browser. Zenpad has
+              {noteCount} {noteCount === 1 ? 'note' : 'notes'}, {boardCount} {boardCount === 1 ? 'whiteboard' : 'whiteboards'}, and {snippetCount} {snippetCount === 1 ? 'snippet' : 'snippets'}, stored only in this browser. Zenpad has
               no server and never sends your writing anywhere.
             </p>
             <p className="settings-note">
@@ -157,6 +163,12 @@ export function SettingsPanel({ initialPage, settings, storagePersisted, notes, 
               choices={PREVIEW_HIGHLIGHTS}
               value={settings.previewHighlights ? 'tinted' : 'plain'}
               onChange={(value) => onChange({ previewHighlights: value === 'tinted' })}
+            />
+            <Segmented
+              label="Whiteboards in copies"
+              choices={BOARD_COPY}
+              value={settings.copyBoardText ? 'text' : 'omit'}
+              onChange={(value) => onChange({ copyBoardText: value === 'text' })}
             />
             <Segmented label="Sidebar notes" choices={NOTE_GROUPINGS} value={settings.noteGrouping} onChange={(noteGrouping) => onChange({ noteGrouping })} />
 

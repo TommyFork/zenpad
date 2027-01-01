@@ -1,0 +1,9 @@
+{
+  "name": "@excalidraw/mermaid-to-excalidraw",
+  "version": "2.2.2",
+  "description": "Stub. Zenpad's whiteboards don't import Mermaid diagrams, which would add several megabytes.",
+  "type": "module",
+  "main": "index.js",
+  "license": "MIT",
+  "private": true
+}

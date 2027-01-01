@@ -1,5 +1,7 @@
+import type { Table } from 'dexie'
 import { expiresAt, TRASH_DURATION, validDays } from './expiration'
-import { db, type Note, type Snippet, type DeletedItem } from './db'
+import { db, type Board, type Note, type Snippet, type DeletedItem } from './db'
+import { UNTITLED_BOARD } from './boards'
 import { createBackup, parseBackup, planMerge, type Backup } from './backup'
 import { buildSampleLibrary, SAMPLE_DATA_ON_FIRST_LAUNCH } from './sampleData'
 import { renameSnippetReferences } from './snippets'
@@ -16,15 +18,21 @@ export interface BodySaveConflict {
   storedBody: string | undefined
 }
 
-export function readDocumentBody(kind: 'note' | 'snippet', id: string): Promise<string | undefined> {
-  const table = kind === 'note' ? db.notes : db.snippets
-  return table.get(id).then((record) => record?.body)
+type BodyKind = 'note' | 'snippet' | 'board'
+
+// Saving and conflict checks only touch the fields every kind of document has.
+function bodyTable(kind: BodyKind): Table<{ body: string; updatedAt: number }, string> {
+  return kind === 'note' ? db.notes : kind === 'snippet' ? db.snippets : db.boards
+}
+
+export async function readDocumentBody(kind: BodyKind, id: string): Promise<string | undefined> {
+  return (await bodyTable(kind).get(id))?.body
 }
 
 export function saveDocumentBody(
-  kind: 'note' | 'snippet', id: string, base: string, body: string,
+  kind: BodyKind, id: string, base: string, body: string,
 ): Promise<BodySaveConflict | null> {
-  const table = kind === 'note' ? db.notes : db.snippets
+  const table = bodyTable(kind)
   return db.transaction('rw', table, async () => {
     const stored = await table.get(id)
     if (!stored) return { storedBody: undefined }
@@ -45,6 +53,41 @@ export async function createSnippet(name: string, body = ''): Promise<Snippet> {
   const snippet: Snippet = { id: crypto.randomUUID(), name, body, createdAt: now, updatedAt: now }
   await db.snippets.add(snippet)
   return snippet
+}
+
+// Whiteboards have no lifespan: they stay until they're deleted.
+export async function createBoard(title = UNTITLED_BOARD, body = ''): Promise<Board> {
+  const now = Date.now()
+  const board: Board = { id: crypto.randomUUID(), title, body, createdAt: now, updatedAt: now }
+  await db.boards.add(board)
+  return board
+}
+
+export async function renameBoard(id: string, title: string): Promise<void> {
+  await db.boards.update(id, { title, updatedAt: Date.now() })
+}
+
+export async function setBoardFavorite(id: string, favorite: boolean): Promise<void> {
+  await db.boards.update(id, { favorite })
+}
+
+// Leaves updatedAt alone, since the drawing itself hasn't changed.
+export async function setBoardPreview(id: string, preview: string | undefined): Promise<void> {
+  await db.transaction('rw', db.boards, async () => {
+    const board = await db.boards.get(id)
+    if (board && board.preview !== preview) await db.boards.update(id, { preview })
+  })
+}
+
+export function deleteBoard(id: string) {
+  return db.transaction('rw', db.boards, db.deleted, async () => {
+    const item = await db.boards.get(id)
+    if (!item) return
+    const key = crypto.randomUUID()
+    await db.deleted.add({ key, deletedAt: Date.now(), kind: 'board', item })
+    await db.boards.delete(id)
+    return { key, ...item }
+  })
 }
 
 export async function isSnippetNameTaken(name: string, exceptId?: string): Promise<boolean> {
@@ -115,15 +158,16 @@ export function deleteSnippet(id: string) {
 
 // Undo and Recently Deleted both restore the same snapshot, without replacing newer work.
 export function recoverItem(key: DeletedItem['key']) {
-  return db.transaction('rw', db.notes, db.snippets, db.deleted, async () => {
+  return db.transaction('rw', db.notes, db.snippets, db.boards, db.deleted, async () => {
     const entry = await db.deleted.get(key)
     const now = Date.now()
     if (!entry || entry.deletedAt + TRASH_DURATION <= now) throw new Error('This item is no longer available.')
-    const table = entry.kind === 'note' ? db.notes : db.snippets
-    const id = await table.get(entry.item.id) ? crypto.randomUUID() : entry.item.id
+    const id = await bodyTable(entry.kind).get(entry.item.id) ? crypto.randomUUID() : entry.item.id
     if (entry.kind === 'note') {
       const note = entry.item
       await db.notes.add({ ...note, id, ttlStart: now })
+    } else if (entry.kind === 'board') {
+      await db.boards.add({ ...entry.item, id })
     } else {
       const snippet = entry.item
       if (await isSnippetNameTaken(snippet.name)) throw new Error(`Rename the existing @${snippet.name} before restoring this snippet.`)
@@ -149,25 +193,27 @@ export async function recoverItems(keys: DeletedItem['key'][]): Promise<{ ids: s
 }
 
 export async function exportLibrary(): Promise<Backup> {
-  const [notes, snippets] = await Promise.all([db.notes.toArray(), db.snippets.toArray()])
-  return createBackup(notes, snippets)
+  const [notes, snippets, boards] = await Promise.all([db.notes.toArray(), db.snippets.toArray(), db.boards.toArray()])
+  return createBackup(notes, snippets, Date.now(), boards)
 }
 
 export interface ImportResult {
   notes: number
   snippets: number
+  boards: number
 }
 
 export async function importLibrary(json: string): Promise<ImportResult> {
   const incoming = parseBackup(json)
-  return db.transaction('rw', db.notes, db.snippets, async () => {
-    const [notes, snippets] = await Promise.all([db.notes.toArray(), db.snippets.toArray()])
-    const plan = planMerge({ notes, snippets }, incoming)
+  return db.transaction('rw', db.notes, db.snippets, db.boards, async () => {
+    const [notes, snippets, boards] = await Promise.all([db.notes.toArray(), db.snippets.toArray(), db.boards.toArray()])
+    const plan = planMerge({ notes, snippets, boards }, incoming)
     await db.snippets.bulkDelete(plan.replacedSnippetIds)
     // Give imported notes a full lifespan, even when restoring an old backup.
     await db.notes.bulkPut(plan.notes.map((note) => note.ttlDays ? { ...note, ttlStart: Date.now() } : note))
     await db.snippets.bulkPut(plan.snippets)
-    return { notes: plan.notes.length, snippets: plan.snippets.length }
+    await db.boards.bulkPut(plan.boards)
+    return { notes: plan.notes.length, snippets: plan.snippets.length, boards: plan.boards.length }
   })
 }
 
@@ -175,7 +221,7 @@ const SEEDED_KEY = 'seeded'
 
 // Seeds a welcome note on the very first launch only, so clearing the library stays cleared.
 export async function seedOnFirstLaunch(): Promise<void> {
-  await db.transaction('rw', db.notes, db.snippets, db.meta, async () => {
+  await db.transaction('rw', db.notes, db.snippets, db.boards, db.meta, async () => {
     if (await db.meta.get(SEEDED_KEY)) return
     await db.meta.put({ key: SEEDED_KEY, value: new Date().toISOString() })
     for (const snippet of WELCOME_SNIPPETS) await createSnippet(snippet.name, snippet.body)
@@ -187,12 +233,13 @@ export async function seedOnFirstLaunch(): Promise<void> {
 // Adds a spread of notes and snippets for testing. Snippets whose names are already taken are left alone.
 export async function addSampleData(): Promise<ImportResult> {
   const sample = buildSampleLibrary(Date.now())
-  return db.transaction('rw', db.notes, db.snippets, async () => {
+  return db.transaction('rw', db.notes, db.snippets, db.boards, async () => {
     const taken = new Set((await db.snippets.toArray()).map((snippet) => snippet.name))
     const snippets = sample.snippets.filter((snippet) => !taken.has(snippet.name))
     await db.snippets.bulkAdd(snippets)
     await db.notes.bulkAdd(sample.notes)
-    return { notes: sample.notes.length, snippets: snippets.length }
+    await db.boards.bulkAdd(sample.boards)
+    return { notes: sample.notes.length, snippets: snippets.length, boards: sample.boards.length }
   })
 }
 

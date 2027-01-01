@@ -41,6 +41,7 @@
   --editor-size: 21px;
   --editor-leading: 1.68;
 
+  --board-filter: none;
   --sidebar-width: 280px;
   --page-width: 700px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -74,6 +75,7 @@
     --variable-wash: rgba(222, 178, 80, 0.14);
     --variable-wash-strong: rgba(222, 178, 80, 0.36);
     --danger: #e0806f;
+    --board-filter: invert(93%) hue-rotate(180deg);
     --toast-bg: #e7e3db;
     --toast-ink: #1a1918;
     --backdrop: rgba(0, 0, 0, 0.45);
@@ -108,6 +110,7 @@
   --variable-wash: rgba(222, 178, 80, 0.14);
   --variable-wash-strong: rgba(222, 178, 80, 0.36);
   --danger: #e0806f;
+  --board-filter: invert(93%) hue-rotate(180deg);
   --toast-bg: #e7e3db;
   --toast-ink: #1a1918;
   --backdrop: rgba(0, 0, 0, 0.45);
@@ -1168,6 +1171,87 @@ kbd {
 .preview-button.is-active {
   color: var(--ink);
   background: var(--line);
+}
+
+.board-host {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  border-top: 1px solid var(--line);
+}
+
+/* Excalidraw's purple gives way to the accent color. */
+.board-host .excalidraw.excalidraw {
+  --ui-font: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --color-primary: var(--accent);
+  --color-primary-hover: var(--accent-ink);
+  --color-primary-darker: var(--accent-ink);
+  --color-primary-darkest: var(--accent-ink);
+  --color-primary-light: var(--accent-wash);
+  --color-surface-primary-container: var(--accent-wash-strong);
+  --color-on-primary-container: var(--accent-ink);
+}
+
+/* These reach for other websites or saved libraries, which Zenpad doesn't have. */
+.board-host .excalidraw :is([data-testid='toolbar-embeddable'], .default-sidebar-trigger, .sidebar-trigger, .HelpDialog__header) {
+  display: none;
+}
+
+.board-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.board-name-field {
+  min-width: 0;
+  width: 260px;
+  padding: 6px 10px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  outline: none;
+  text-overflow: ellipsis;
+  transition: background-color 0.15s;
+}
+
+.board-name-field:focus {
+  background: var(--line);
+}
+
+@media (hover: hover) {
+  .board-name-field:hover {
+    background: var(--line);
+  }
+}
+
+.board-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.board-title svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.board-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The editor stays in place behind an open whiteboard, so coming back to a note keeps its undo history. */
+.page[data-kind='board'] > .editor-host {
+  display: none;
 }
 
 .page.is-previewing > .editor-host:not(.preview-host),

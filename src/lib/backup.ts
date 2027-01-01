@@ -1,5 +1,6 @@
 import { validDays } from './expiration'
-import type { Note, Snippet } from './db'
+import { isPreviewImage } from './boards'
+import type { Board, Note, Snippet } from './db'
 import { isValidSnippetName } from './snippets'
 
 export const BACKUP_FORMAT = 'zenpad-backup'
@@ -11,12 +12,13 @@ export interface Backup {
   exportedAt: number
   notes: Note[]
   snippets: Snippet[]
+  boards: Board[]
 }
 
 export class BackupError extends Error {}
 
-export function createBackup(notes: Note[], snippets: Snippet[], now = Date.now()): Backup {
-  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: now, notes, snippets }
+export function createBackup(notes: Note[], snippets: Snippet[], now = Date.now(), boards: Board[] = []): Backup {
+  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: now, notes, snippets, boards }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -58,6 +60,17 @@ function toSnippet(value: unknown, index: number): Snippet {
   return { id, name, body, createdAt, updatedAt }
 }
 
+function toBoard(value: unknown, index: number): Board {
+  if (!isRecord(value) || !hasDocumentFields(value) || typeof value.title !== 'string') {
+    throw new BackupError(`Whiteboard #${index + 1} is malformed.`)
+  }
+  const { id, title, body, createdAt, updatedAt } = value as unknown as Board
+  const board: Board = { id, title, body, createdAt, updatedAt }
+  if (value.favorite === true) board.favorite = true
+  if (isPreviewImage(value.preview)) board.preview = value.preview
+  return board
+}
+
 export function parseBackup(json: string): Backup {
   let parsed: unknown
   try {
@@ -74,16 +87,21 @@ export function parseBackup(json: string): Backup {
   if (!Array.isArray(parsed.notes) || !Array.isArray(parsed.snippets)) {
     throw new BackupError('This backup is missing its notes or snippets.')
   }
+  // Backups made before whiteboards existed don't have any.
+  const boards = parsed.boards ?? []
+  if (!Array.isArray(boards)) throw new BackupError('This backup has malformed whiteboards.')
   return createBackup(
     parsed.notes.map(toNote),
     parsed.snippets.map(toSnippet),
     typeof parsed.exportedAt === 'number' ? parsed.exportedAt : Date.now(),
+    boards.map(toBoard),
   )
 }
 
 export interface MergePlan {
   notes: Note[]
   snippets: Snippet[]
+  boards: Board[]
   replacedSnippetIds: string[]
 }
 
@@ -92,8 +110,8 @@ function lifespanVersion(note: Note): number {
   return note.ttlDays === undefined ? -Infinity : note.ttlUpdatedAt ?? note.createdAt
 }
 
-// Newer edits win. Notes match by id, snippets match by name since names are unique.
-export function planMerge(current: { notes: Note[]; snippets: Snippet[] }, incoming: Backup): MergePlan {
+// Newer edits win. Notes and whiteboards match by id, snippets match by name since names are unique.
+export function planMerge(current: { notes: Note[]; snippets: Snippet[]; boards?: Board[] }, incoming: Backup): MergePlan {
   const notesById = new Map(current.notes.map((note) => [note.id, note]))
   const notes: Note[] = []
   for (const note of incoming.notes) {
@@ -126,5 +144,8 @@ export function planMerge(current: { notes: Note[]; snippets: Snippet[] }, incom
     snippets.push(snippet)
   }
 
-  return { notes, snippets, replacedSnippetIds }
+  const boardsById = new Map((current.boards ?? []).map((board) => [board.id, board]))
+  const boards = incoming.boards.filter((board) => board.updatedAt > (boardsById.get(board.id)?.updatedAt ?? -Infinity))
+
+  return { notes, snippets, boards, replacedSnippetIds }
 }

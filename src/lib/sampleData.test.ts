@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { boardEmbeds, boardText } from './boards'
 import { buildSampleLibrary } from './sampleData'
 import { isValidSnippetName, referencedSnippetNames } from './snippets'
 import { fillIn, parseBlocks } from './variables'
@@ -8,7 +9,7 @@ describe('buildSampleLibrary', () => {
   const library = buildSampleLibrary(now)
 
   it('gives every note and snippet a unique id', () => {
-    const ids = [...library.notes, ...library.snippets].map((item) => item.id)
+    const ids = [...library.notes, ...library.snippets, ...library.boards].map((item) => item.id)
     expect(new Set(ids).size).toBe(ids.length)
   })
 
@@ -29,6 +30,13 @@ describe('buildSampleLibrary', () => {
     const names = new Set(library.snippets.map((snippet) => snippet.name))
     const referenced = [...library.notes, ...library.snippets].flatMap((item) => referencedSnippetNames(item.body))
     expect([...new Set(referenced.filter((name) => !names.has(name)))]).toEqual(['not-written-yet'])
+  })
+
+  it('embeds one whiteboard that exists and one that does not', () => {
+    const ids = new Set(library.boards.map((board) => board.id))
+    const embeds = library.notes.flatMap((note) => [...boardEmbeds(note.body).values()])
+    expect(embeds.map((embed) => ids.has(embed.id))).toEqual([true, false])
+    expect(boardText(library.boards[0].body)).toEqual(['Laptop', 'Phone', 'What wins when both edit offline?', 'Laptop → Phone'])
   })
 
   it('includes folded blocks that fill in where they sit', () => {

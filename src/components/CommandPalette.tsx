@@ -3,7 +3,7 @@ import { useEscape } from '../app/useEscape'
 import { queryTerms, rankItems } from '../lib/search'
 import { Icon, type IconName } from './Icon'
 
-export type PaletteGroup = 'Notes' | 'Snippets' | 'Commands'
+export type PaletteGroup = 'Notes' | 'Whiteboards' | 'Snippets' | 'Commands'
 
 export interface PaletteItem {
   id: string
@@ -16,7 +16,7 @@ export interface PaletteItem {
   run: () => void
 }
 
-const GROUP_ORDER: PaletteGroup[] = ['Notes', 'Snippets', 'Commands']
+const GROUP_ORDER: PaletteGroup[] = ['Notes', 'Whiteboards', 'Snippets', 'Commands']
 const IDLE_LIMIT_PER_GROUP = 5
 const RESULT_LIMIT = 60
 
@@ -25,7 +25,7 @@ interface PaletteRow {
   highlights: number[]
 }
 
-const GROUP_KIND: Record<PaletteGroup, string> = { Notes: 'Note', Snippets: 'Snippet', Commands: 'Command' }
+const GROUP_KIND: Record<PaletteGroup, string> = { Notes: 'Note', Whiteboards: 'Whiteboard', Snippets: 'Snippet', Commands: 'Command' }
 
 function visibleRows(items: PaletteItem[], query: string): PaletteRow[] {
   if (queryTerms(query).length === 0) {
@@ -58,7 +58,7 @@ interface CommandPaletteProps {
   onClose: () => void
 }
 
-export function CommandPalette({ items, placeholder = 'Search notes, snippets, and commands', onClose }: CommandPaletteProps) {
+export function CommandPalette({ items, placeholder = 'Search notes, whiteboards, snippets, and commands', onClose }: CommandPaletteProps) {
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)

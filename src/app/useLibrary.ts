@@ -1,17 +1,19 @@
 import { liveQuery } from 'dexie'
 import { useObservable } from 'dexie-react-hooks'
 import { useEffect, useMemo, useState } from 'react'
-import { db, type DeletedItem, type Note, type Snippet } from '../lib/db'
+import { db, type Board, type DeletedItem, type Note, type Snippet } from '../lib/db'
 import { countSnippetReferences, snippetParents } from '../lib/snippets'
 
 const NO_TRASH: DeletedItem[] = []
 const NO_NOTES: Note[] = []
 const NO_SNIPPETS: Snippet[] = []
+const NO_BOARDS: Board[] = []
 const HIDDEN_SYNC_GRACE_MS = 5 * 60 * 1000
 
 // While paused, keep the last snapshot without listening for database changes.
 const pausedQuery = { subscribe: () => () => {} }
 const queryNotes = () => db.notes.orderBy('updatedAt').reverse().toArray()
+const queryBoards = () => db.boards.orderBy('updatedAt').reverse().toArray()
 const querySnippets = () => db.snippets.orderBy('name').toArray()
 
 function useLibrarySyncPaused() {
@@ -42,6 +44,7 @@ export function useLibrary() {
   const paused = useLibrarySyncPaused()
   const notes = useObservable<Note[]>(() => paused ? pausedQuery : liveQuery(queryNotes), [paused])
   const snippets = useObservable<Snippet[]>(() => paused ? pausedQuery : liveQuery(querySnippets), [paused])
+  const boards = useObservable<Board[]>(() => paused ? pausedQuery : liveQuery(queryBoards), [paused])
 
   const trash = useObservable<DeletedItem[]>(
     () => paused ? pausedQuery : liveQuery(() => db.deleted.orderBy('deletedAt').reverse().toArray()), [paused],
@@ -55,9 +58,10 @@ export function useLibrary() {
 
   return {
     trash,
-    loaded: notes !== undefined && snippets !== undefined,
+    loaded: notes !== undefined && snippets !== undefined && boards !== undefined,
     notes: notes ?? NO_NOTES,
     snippets: snippets ?? NO_SNIPPETS,
+    boards: boards ?? NO_BOARDS,
     snippetBodies,
     referenceCounts,
     snippetParents: parents,

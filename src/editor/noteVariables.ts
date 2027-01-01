@@ -106,6 +106,15 @@ export function openBlockNames(state: EditorState): string[] {
   return [...new Set(blocks.filter((block) => !isFolded(state, block)).map((block) => block.name))]
 }
 
+// Folds that lie inside a stretch of text, as offsets from its start, so moving the text can fold them again.
+export function foldsWithin(state: EditorState, from: number, to: number): { from: number; to: number }[] {
+  const folds: { from: number; to: number }[] = []
+  foldedRanges(state).between(from, to, (start, end) => {
+    if (start >= from && end <= to) folds.push({ from: start - from, to: end - from })
+  })
+  return folds
+}
+
 // Whether selected text can be folded away into a block. Only notes can: a snippet's blocks wouldn't be
 // read as definitions in the notes that use it.
 export const blockWrapping = Facet.define<boolean, boolean>({ combine: (values) => values.some(Boolean) })

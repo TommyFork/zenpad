@@ -619,3 +619,99 @@ test('selects notes in settings and deletes them together with one undo', async 
   await expect(table.getByRole('row')).toHaveCount(4)
   expect(errors).toEqual([])
 })
+
+// Replaces the open note with text, without going through autocomplete or list editing.
+async function replaceNote(page: Page, text: string) {
+  await page.locator('.cm-content').click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.press('Delete')
+  await pasteInto(page, { 'text/plain': text })
+}
+
+async function pasteInto(page: Page, data: Record<string, string>) {
+  await page.locator('.cm-content').evaluate((editor, entries) => {
+    const clipboardData = new DataTransfer()
+    for (const [type, value] of Object.entries(entries)) clipboardData.setData(type, value)
+    editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  }, data)
+}
+
+async function drawRectangle(page: Page, x: number, y: number) {
+  await page.keyboard.press('r')
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 160, y + 90, { steps: 4 })
+  await page.mouse.up()
+}
+
+test('pastes formatting as Markdown', async ({ page }) => {
+  await page.goto('/')
+  await replaceNote(page, '')
+  await pasteInto(page, {
+    'text/html': '<h2>Goals</h2><p>Ship <b>soon</b></p><ul><li>one<ul><li>two</li></ul></li></ul>',
+    'text/plain': 'Goals Ship soon one two',
+  })
+  await expect(page.locator('.cm-line')).toHaveText(['## Goals', '', 'Ship **soon**', '', '- one', '  - two'])
+})
+
+test('moves blocks by dragging and with the keyboard', async ({ page }) => {
+  await page.goto('/')
+  await replaceNote(page, 'Alpha\n\n1. one\n2. two\n   - child\n3. three')
+  const lines = page.locator('.cm-line')
+  await lines.filter({ hasText: 'two' }).hover()
+  const handle = page.locator('.cm-block-handle.is-visible')
+  await expect(handle).toBeVisible()
+  // The handle settles beside the line on the next frame.
+  await page.waitForTimeout(100)
+  await handle.hover()
+  await page.mouse.down()
+  const target = (await lines.filter({ hasText: 'one' }).boundingBox())!
+  await page.mouse.move(target.x + 40, target.y + 4, { steps: 6 })
+  await expect(page.locator('.cm-drop-indicator')).toBeVisible()
+  await page.mouse.up()
+  await expect(lines).toHaveText(['Alpha', '', '1. two', '   - child', '2. one', '3. three'])
+
+  await lines.filter({ hasText: 'three' }).click()
+  await page.keyboard.press('Alt+ArrowUp')
+  await expect(lines).toHaveText(['Alpha', '', '1. two', '   - child', '2. three', '3. one'])
+  await pressWithPlatformModifier(page, 'z')
+  await expect(lines).toHaveText(['Alpha', '', '1. two', '   - child', '2. one', '3. three'])
+})
+
+test('draws a whiteboard, embeds it, and keeps it offline', async ({ page, context }) => {
+  const errors = watchForErrors(page)
+  const outside: string[] = []
+  page.on('request', (request) => {
+    if (!/^(http:\/\/localhost|data:|blob:)/.test(request.url())) outside.push(request.url())
+  })
+  await page.goto('/')
+  await replaceNote(page, '# Plan\n\n')
+  await page.keyboard.type('/whiteb')
+  await expect(page.locator('.cm-tooltip-autocomplete [aria-selected]')).toContainText('Whiteboard')
+  // The menu ignores Enter for a moment after it opens.
+  await page.waitForTimeout(150)
+  await page.keyboard.press('Enter')
+
+  const canvas = page.locator('.excalidraw canvas.interactive')
+  await expect(canvas).toBeVisible()
+  await page.waitForTimeout(500)
+  await drawRectangle(page, 600, 300)
+  await page.getByLabel('Whiteboard title').fill('Roadmap')
+  await page.keyboard.press('Enter')
+  // Leaving right away still saves the drawing.
+  await page.locator('.back-link').click()
+  await expect(page.locator('.cm-board-card img')).toBeVisible()
+  await expect(page.locator('.cm-board-title')).toHaveText('Roadmap')
+
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await page.waitForTimeout(1500)
+  await context.setOffline(true)
+  await page.reload()
+  await page.locator('.cm-board-card').click()
+  await expect(canvas).toBeVisible()
+  await expect(page.getByLabel('Whiteboard title')).toHaveValue('Roadmap')
+
+  expect(outside).toEqual([])
+  // Excalidraw still listens for the retired unload event, which Chrome reports but nothing depends on.
+  expect(errors.filter((error) => !error.includes('unload is not allowed'))).toEqual([])
+})

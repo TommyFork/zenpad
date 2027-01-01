@@ -1,3 +1,4 @@
+import { parseBoardEmbed } from './boards'
 import { commentLines } from './comments'
 import { definitionLines, parseVariables, resolveVariables, substituteVariables } from './variables'
 
@@ -13,6 +14,7 @@ function meaningfulLines(body: string): string[] {
   return lines
     .filter((_, index) => !definitions[index] && !comments[index])
     .map((line) => substituteVariables(line, values))
+    .map((line) => parseBoardEmbed(line)?.title ?? line)
     .map((line) => line.replace(/^\s*(#{1,6}\s+|[-*>]\s+(\[[ xX]\](\s+|$))?)/, '').trim())
     .filter((line) => line.length > 0)
 }

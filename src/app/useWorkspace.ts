@@ -1,20 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EditorDocument } from '../editor/Editor'
-import { db, type Note, type Snippet } from '../lib/db'
+import { db, type Board, type Note, type Snippet } from '../lib/db'
 import {
+  createBoard,
   createNote,
   createSnippet,
+  deleteBoard,
   deleteNote,
   deleteNotes,
   deleteSnippet,
   isSnippetNameTaken,
   readDocumentBody,
+  renameBoard,
   renameSnippet,
   recoverItem,
   recoverItems,
   uniqueSnippetName,
 } from '../lib/library'
 import { readLastOpened, writeLastOpened } from '../lib/settings'
+import { boardEmbeds, UNTITLED_BOARD } from '../lib/boards'
 import { isValidSnippetName, toSnippetName } from '../lib/snippets'
 import { describeFillIn, fillIn } from '../lib/variables'
 import { documentKey, isSameDocument, parseDocumentKey, type DocumentRef } from './documents'
@@ -33,6 +37,15 @@ interface OpenOptions {
 interface Library {
   notes: Note[]
   snippets: Snippet[]
+  boards: Board[]
+}
+
+// What a whiteboard needs to open: its key and the drawing to start from.
+export interface BoardDocument {
+  key: string
+  body: string
+  // Changes with each load, so a board restored underneath the canvas starts over.
+  load: number
 }
 
 function errorMessage(error: unknown): string {
@@ -40,13 +53,17 @@ function errorMessage(error: unknown): string {
 }
 
 export function useWorkspace(
-  { notes, snippets }: Library,
+  { notes, snippets, boards }: Library,
   showToast: ShowToast,
   noteDays: number,
   syncEditorText: (key: string, body: string) => void,
+  // Hands over drawing the open whiteboard hasn't reported yet.
+  flushBoard: () => void,
 ) {
   const [openDoc, setOpenDoc] = useState<DocumentRef | null>(null)
   const [editorDocument, setEditorDocument] = useState<EditorDocument | null>(null)
+  const [boardDocument, setBoardDocument] = useState<BoardDocument | null>(null)
+  const boardLoads = useRef(0)
   const [returnToCandidate, setReturnTo] = useState<DocumentRef | null>(null)
   const [text, setText] = useState('')
   const [focusNameFor, setFocusNameFor] = useState<string | null>(null)
@@ -56,11 +73,17 @@ export function useWorkspace(
   const creating = useRef(false)
 
   const autosave = useAutosave((error) => showToast(`Couldn't save: ${errorMessage(error)}`))
-  const { flush, schedule, reset, refresh, isClean, conflict, status } = autosave
+  const { flush: flushAutosave, schedule, reset, refresh, isClean, conflict, status } = autosave
+  const flush = useCallback(() => {
+    flushBoard()
+    return flushAutosave()
+  }, [flushBoard, flushAutosave])
   const openDocRecord =
     openDoc?.kind === 'note'
       ? notes.find((note) => note.id === openDoc.id)
-      : snippets.find((snippet) => snippet.id === openDoc?.id)
+      : openDoc?.kind === 'board'
+        ? boards.find((board) => board.id === openDoc.id)
+        : snippets.find((snippet) => snippet.id === openDoc?.id)
   const storedBody = openDocRecord?.body
 
   const applySavedBody = useCallback((doc: DocumentRef, body: string) => {
@@ -81,13 +104,13 @@ export function useWorkspace(
       if (!(await flush())) return
       const body = await readDocumentBody(next.kind, next.id)
       if (body === undefined) {
-        showToast(`That ${next.kind} no longer exists.`)
+        showToast(`That ${next.kind === 'board' ? 'whiteboard' : next.kind} no longer exists.`)
         return
       }
       if (!isClean()) return
       const leaving = openDocRef.current
       if (!isSameDocument(leaving, next)) {
-        setReturnTo(leaving?.kind === 'note' && next.kind === 'snippet' ? leaving : null)
+        setReturnTo(leaving?.kind === 'note' && next.kind !== 'note' ? leaving : null)
       }
       openDocRef.current = next
       reset(next, body)
@@ -95,7 +118,12 @@ export function useWorkspace(
       setOpenDoc(next)
       setText(body)
       setFocusNameFor(focusName ? next.id : null)
-      setEditorDocument({ key: documentKey(next), text: body, reload, focus: focusEditor && !focusName })
+      if (next.kind === 'board') {
+        setBoardDocument({ key: documentKey(next), body, load: ++boardLoads.current })
+      } else {
+        setBoardDocument(null)
+        setEditorDocument({ key: documentKey(next), text: body, reload, focus: focusEditor && !focusName })
+      }
       writeLastOpened(documentKey(next))
     },
     [flush, isClean, reset, showToast],
@@ -144,6 +172,23 @@ export function useWorkspace(
     })
   }
 
+  // Starts a whiteboard. `embed` puts it in the open note first, so the note keeps a way back to it.
+  function newBoard(embed?: (board: Board) => void) {
+    return createOnce(async () => {
+      if (!(await flush())) return
+      const board = await createBoard()
+      embed?.(board)
+      await openDocument({ kind: 'board', id: board.id })
+    })
+  }
+
+  async function renameOpenBoard(requested: string): Promise<string> {
+    const doc = openDocRef.current
+    const title = requested.replace(/\s+/g, ' ').trim() || UNTITLED_BOARD
+    if (doc?.kind === 'board' && boards.find((board) => board.id === doc.id)?.title !== title) await renameBoard(doc.id, title)
+    return title
+  }
+
   async function openSnippetByName(name: string) {
     if (!(await flush())) return
     const existing = await db.snippets.where('name').equals(name).first()
@@ -187,13 +232,16 @@ export function useWorkspace(
       if (!doc || !conflict || conflict.storedBody !== undefined) return
       const draft = textRef.current
       try {
-        const note = await createNote(draft, noteDays)
+        const copy: DocumentRef =
+          doc.kind === 'board'
+            ? { kind: 'board', id: (await createBoard(undefined, draft)).id }
+            : { kind: 'note', id: (await createNote(draft, noteDays)).id }
         if (openDocRef.current !== doc || textRef.current !== draft) {
-          showToast('Saved a copy of the draft as a new note.')
+          showToast(`Saved a copy of the draft as a new ${doc.kind === 'board' ? 'whiteboard' : 'note'}.`)
           return
         }
         reset(doc, draft)
-        await openDocument({ kind: 'note', id: note.id })
+        await openDocument(copy)
       } catch (error) {
         showToast(`Couldn't save a copy: ${errorMessage(error)}`)
       }
@@ -213,6 +261,22 @@ export function useWorkspace(
         run: () =>
           void recoverItem(note.key).then((id) => {
             if (wasOpen) return openDocument({ kind: 'note', id })
+          }).catch((error) => showToast(errorMessage(error))),
+      })
+      return
+    }
+    if (doc.kind === 'board') {
+      const board = await deleteBoard(doc.id)
+      if (wasOpen) {
+        if (returnTo) await openDocument(returnTo)
+        else await openMostRecentNote()
+      }
+      if (!board) return
+      showToast(`Deleted “${board.title}”.`, {
+        label: 'Undo',
+        run: () =>
+          void recoverItem(board.key).then((id) => {
+            if (wasOpen) return openDocument({ kind: 'board', id })
           }).catch((error) => showToast(errorMessage(error))),
       })
       return
@@ -272,14 +336,15 @@ export function useWorkspace(
     return name
   }
 
-  async function copyCurrent() {
+  // `resolve` decides what happens to embedded whiteboards.
+  async function copyCurrent(resolve: (text: string) => string, leavesBoardsOut: boolean) {
     const doc = openDocRef.current
-    if (!doc) return
-    const bodies = new Map(snippets.map((snippet) => [snippet.name, snippet.body]))
+    if (!doc || doc.kind === 'board') return
+    const bodies = new Map(snippets.map((snippet) => [snippet.name, resolve(snippet.body)]))
     const openSnippet = doc.kind === 'snippet' ? snippets.find((snippet) => snippet.id === doc.id) : undefined
-    if (openSnippet) bodies.set(openSnippet.name, textRef.current)
+    if (openSnippet) bodies.set(openSnippet.name, resolve(textRef.current))
 
-    const source = textRef.current
+    const source = resolve(textRef.current)
     const copied = fillIn(source, bodies)
     // A note of only comments has nothing to copy either.
     if (copied.trim() === '') {
@@ -292,7 +357,8 @@ export function useWorkspace(
       showToast(`Couldn't copy: ${errorMessage(error)}`)
       return
     }
-    showToast(describeFillIn(source, bodies))
+    const leftOut = leavesBoardsOut && boardEmbeds(textRef.current).size > 0
+    showToast(`${describeFillIn(source, bodies)}${leftOut ? ' Whiteboards were left out.' : ''}`)
   }
 
   async function openInitialDocument() {
@@ -307,6 +373,7 @@ export function useWorkspace(
   return {
     openDoc,
     editorDocument,
+    boardDocument,
     returnTo,
     text,
     focusNameFor,
@@ -322,6 +389,8 @@ export function useWorkspace(
     handleChange,
     newNote,
     newSnippet,
+    newBoard,
+    renameOpenBoard,
     openSnippetByName,
     createSnippetInBackground,
     deleteDocument,

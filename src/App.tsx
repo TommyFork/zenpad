@@ -1,5 +1,5 @@
 import { expiresAt, TRASH_DURATION } from './lib/expiration'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { documentKey, isSameDocument, type DocumentRef } from './app/documents'
 import { hasModifier, MOD_LABEL } from './app/keys'
 import { useLibrary } from './app/useLibrary'
@@ -7,6 +7,9 @@ import { useMediaQuery } from './app/useMediaQuery'
 import { useToast } from './app/useToast'
 import { useWorkspace } from './app/useWorkspace'
 import { useWritingFocus } from './app/useWritingFocus'
+import { BoardBoundary } from './board/BoardBoundary'
+import type { BoardHandle } from './board/BoardCanvas'
+import { BoardTitle } from './components/BoardTitle'
 import { CommandPalette, type PaletteItem } from './components/CommandPalette'
 import { DeleteDialog } from './components/DeleteDialog'
 import { ExtractDialog } from './components/ExtractDialog'
@@ -22,8 +25,9 @@ import { TopBar } from './components/TopBar'
 import { Editor, type EditorSelection } from './editor/Editor'
 import { useEditorHandle } from './editor/useEditorHandle'
 import { BackupError } from './lib/backup'
-import { downloadJson, pickFile } from './lib/files'
-import type { Note, Snippet } from './lib/db'
+import { boardEmbed, boardEmbeds, boardText, resolveBoards } from './lib/boards'
+import { downloadBlob, downloadJson, pickFile } from './lib/files'
+import type { Board, Note, Snippet } from './lib/db'
 import {
   addSampleData,
   createSnippet,
@@ -33,6 +37,8 @@ import {
   requestPersistentStorage,
   seedOnFirstLaunch,
   cleanExpiredNotes,
+  setBoardFavorite,
+  setBoardPreview,
   setNoteFavorite,
 } from './lib/library'
 import { notePreview, noteTitle } from './lib/notes'
@@ -49,6 +55,9 @@ import {
 } from './lib/snippets'
 import { fillIn } from './lib/variables'
 
+// Drawing tools are large, so they only load once a whiteboard is opened.
+const BoardCanvas = lazy(() => import('./board/BoardCanvas'))
+
 const NARROW_SCREEN = '(max-width: 760px)'
 const NOTE_PLACEHOLDER = 'Start writing…'
 const SNIPPET_PLACEHOLDER = 'Write the text this snippet stands for…'
@@ -63,7 +72,7 @@ interface Command {
 }
 
 function focusEditor() {
-  document.querySelector<HTMLElement>('.cm-content')?.focus()
+  document.querySelector<HTMLElement>('.board-host .excalidraw, .page:not([data-kind=board]) .cm-content')?.focus()
 }
 
 interface SnippetUses {
@@ -86,6 +95,13 @@ function deleteCopy(snippet: Snippet | undefined, uses: SnippetUses, text: strin
   }
 }
 
+function boardDeleteCopy(board: Board, notes: readonly Note[], snippets: readonly Snippet[]): { title: string; detail: string } {
+  const embeds = (text: string) => [...boardEmbeds(text).values()].some((embed) => embed.id === board.id)
+  const users = describeUses(notes.filter((note) => embeds(note.body)).length, snippets.filter((snippet) => embeds(snippet.body)).length)
+  const undoHint = 'You can restore it from Recently Deleted for 30 days.'
+  return { title: `Delete “${board.title}”?`, detail: users ? `It is embedded in ${users}. ${undoHint}` : undoHint }
+}
+
 function uniqueName(base: string, taken: ReadonlySet<string>): string {
   let candidate = base
   for (let suffix = 2; taken.has(candidate); suffix++) candidate = `${base}-${suffix}`
@@ -105,7 +121,7 @@ function applyAccent(accent: Accent) {
 export default function App() {
   const [settings, updateSettings] = useSettings()
   const library = useLibrary()
-  const { notes, snippets, snippetBodies, referenceCounts, snippetParents } = library
+  const { notes, snippets, boards, snippetBodies, referenceCounts, snippetParents } = library
   const { toast, showToast, dismissToast } = useToast()
   const isNarrow = useMediaQuery(NARROW_SCREEN)
   const isWriting = useWritingFocus()
@@ -115,8 +131,8 @@ export default function App() {
   // Set after the sidebar is hidden with a click, so the show button appearing under the pointer doesn't slide it straight back in.
   const peekHeld = useRef(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
-  // The palette can also open as a picker of snippets to paste into the page as text.
-  const [pickingPaste, setPickingPaste] = useState(false)
+  // The palette can also open as a picker: of snippets to paste into the page as text, or whiteboards to embed.
+  const [picking, setPicking] = useState<'paste' | 'board' | null>(null)
   const [settingsOpen, setSettingsOpen] = useState<SettingsPage | false>(false)
   const [mapOpen, setMapOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<DocumentRef | null>(null)
@@ -126,11 +142,18 @@ export default function App() {
     selection: editorSelection,
     replace: replaceInEditor,
     insert: insertInEditor,
+    insertLine: insertLineInEditor,
     syncText: syncEditorText,
     toggleChecklist,
     toggleComment,
   } = useEditorHandle()
-  const workspace = useWorkspace(library, showToast, settings.noteDays, syncEditorText)
+  const boardRef = useRef<BoardHandle>(null)
+  const syncText = useCallback((key: string, body: string) => {
+    syncEditorText(key, body)
+    boardRef.current?.syncText(key, body)
+  }, [syncEditorText])
+  const flushBoard = useCallback(() => boardRef.current?.flush(), [])
+  const workspace = useWorkspace(library, showToast, settings.noteDays, syncText, flushBoard)
   const [previewKey, setPreviewKey] = useState<string | null>(null)
   const [storagePersisted, setStoragePersisted] = useState<boolean | null>(null)
   const started = useRef(false)
@@ -139,6 +162,8 @@ export default function App() {
   const { openDoc, text, conflict } = workspace
   const documentWasDeleted = conflict?.storedBody === undefined
   const openSnippet = openDoc?.kind === 'snippet' ? snippets.find((snippet) => snippet.id === openDoc.id) : undefined
+  const openBoard = openDoc?.kind === 'board' ? boards.find((board) => board.id === openDoc.id) : undefined
+  const isBoard = openDoc?.kind === 'board'
   const returnToNote = notes.find((note) => note.id === workspace.returnTo?.id)
   const openKey = openDoc ? documentKey(openDoc) : null
   const previewing = openKey !== null && openKey === previewKey
@@ -230,7 +255,7 @@ export default function App() {
 
   const closePalette = useCallback(() => {
     setPaletteOpen(false)
-    setPickingPaste(false)
+    setPicking(null)
     focusEditor()
   }, [])
 
@@ -241,7 +266,7 @@ export default function App() {
 
   function documentText(doc: DocumentRef): string {
     if (isSameDocument(openDoc, doc)) return text
-    const records: (Note | Snippet)[] = doc.kind === 'note' ? notes : snippets
+    const records: (Note | Snippet | Board)[] = doc.kind === 'note' ? notes : doc.kind === 'board' ? boards : snippets
     return records.find((record) => record.id === doc.id)?.body ?? ''
   }
 
@@ -259,13 +284,14 @@ export default function App() {
   }
 
   const togglePreview = useCallback(() => {
+    if (isBoard) return
     if (previewing) {
       setPreviewKey(null)
       requestAnimationFrame(focusEditor)
     } else {
       setPreviewKey(openKey)
     }
-  }, [previewing, openKey])
+  }, [previewing, openKey, isBoard])
 
   const exitPreview = useCallback(() => {
     if (paletteOpen || settingsOpen || deleteTarget || mapOpen) return
@@ -274,9 +300,11 @@ export default function App() {
   }, [paletteOpen, settingsOpen, deleteTarget, mapOpen])
 
   function toggleFavorite() {
-    if (!openNote) return
-    const favorite = !openNote.favorite
-    setNoteFavorite(openNote.id, favorite).then(
+    const record = openNote ?? openBoard
+    if (!record) return
+    const favorite = !record.favorite
+    const save = openNote ? setNoteFavorite : setBoardFavorite
+    save(record.id, favorite).then(
       () => showToast(favorite ? 'Added to favorites.' : 'Removed from favorites.'),
       (error: unknown) => showToast(`Couldn't update favorites: ${String(error)}`),
     )
@@ -306,13 +334,22 @@ export default function App() {
     focusEditor()
   }, [])
 
-  const expandedText = useMemo(() => fillIn(text, snippetBodies), [text, snippetBodies])
+  // What copying and previewing make of embedded whiteboards.
+  const resolveEmbeds = useCallback(
+    (source: string) => resolveBoards(source, boards, settings.copyBoardText),
+    [boards, settings.copyBoardText],
+  )
+  const copyText = useMemo(() => (isBoard ? '' : resolveEmbeds(text)), [isBoard, resolveEmbeds, text])
+  const copyBodies = useMemo(() => new Map([...snippetBodies].map(([name, body]) => [name, resolveEmbeds(body)])), [snippetBodies, resolveEmbeds])
+  const expandedText = useMemo(() => fillIn(copyText, copyBodies), [copyText, copyBodies])
+  const copyCurrent = () => workspace.copyCurrent(resolveEmbeds, !settings.copyBoardText)
 
   const openSnippetUsers = useMemo(
     () => snippetUsers(openSnippet?.name ?? '', openSnippet ? notes : [], openSnippet ? snippets : []),
     [notes, snippets, openSnippet],
   )
 
+  const deleteBoardTarget = deleteTarget?.kind === 'board' ? boards.find((board) => board.id === deleteTarget.id) : undefined
   const deleteSnippetTarget = deleteTarget?.kind === 'snippet' ? snippets.find((snippet) => snippet.id === deleteTarget.id) : undefined
 
   function snippetUses(snippet: Snippet | undefined): SnippetUses {
@@ -371,8 +408,41 @@ export default function App() {
       showToast('There are no snippets to paste yet.')
       return
     }
-    setPickingPaste(true)
+    setPicking('paste')
     setPaletteOpen(true)
+  }
+
+  function startEmbed() {
+    if (boards.length === 0) return embedNewBoard()
+    setPicking('board')
+    setPaletteOpen(true)
+  }
+
+  // Draws a new whiteboard, leaving a card for it in the open note.
+  function embedNewBoard() {
+    void workspace.newBoard((board) => insertLineInEditor(boardEmbed(board)))
+  }
+
+  function embedBoard(board: Board) {
+    if (insertLineInEditor(boardEmbed(board))) focusEditor()
+    else showToast(`Couldn't embed “${board.title}”.`)
+  }
+
+  const saveBoardPreview = useCallback((key: string, preview: string | undefined) => {
+    setBoardPreview(key.slice('board:'.length), preview).catch((error: unknown) => {
+      console.warn('Zenpad: could not save the preview of a whiteboard.', error)
+    })
+  }, [])
+
+  async function downloadBoard() {
+    if (!openBoard) return
+    try {
+      const image = await boardRef.current?.exportPng()
+      if (image) downloadBlob(`${openBoard.title.replace(/[\\/:*?"<>|]+/g, '-')}.png`, image)
+      else showToast('Nothing to download yet.')
+    } catch (error) {
+      showToast(`Couldn't make an image: ${String(error)}`)
+    }
   }
 
   // Pastes a copy of the snippet's text, which won't change when the snippet does.
@@ -390,7 +460,7 @@ export default function App() {
     if (!(await workspace.flush())) return
     const backup = await exportLibrary()
     downloadJson(`zenpad-backup-${new Date().toISOString().slice(0, 10)}.json`, backup)
-    showToast(`Exported ${backup.notes.length} notes and ${backup.snippets.length} snippets.`)
+    showToast(`Exported ${backup.notes.length} notes, ${backup.boards.length} whiteboards, and ${backup.snippets.length} snippets.`)
   }
 
   async function importBackup() {
@@ -399,7 +469,7 @@ export default function App() {
     if (!(await workspace.flush())) return
     try {
       const result = await importLibrary(await file.text())
-      showToast(`Imported ${result.notes} notes and ${result.snippets} snippets.`)
+      showToast(`Imported ${result.notes} notes, ${result.boards} whiteboards, and ${result.snippets} snippets.`)
     } catch (error) {
       showToast(error instanceof BackupError ? error.message : `Import failed: ${String(error)}`)
       return
@@ -410,7 +480,7 @@ export default function App() {
   async function addSamples() {
     try {
       const result = await addSampleData()
-      showToast(`Added ${result.notes} sample notes and ${result.snippets} sample snippets.`)
+      showToast(`Added ${result.notes} sample notes, ${result.boards} whiteboards, and ${result.snippets} snippets.`)
     } catch (error) {
       showToast(`Couldn't add sample data: ${String(error)}`)
     }
@@ -425,13 +495,12 @@ export default function App() {
       const handlers: Record<string, () => void> = {
         KeyK: () => {
           setPaletteOpen((isOpen) => !isOpen)
-          setPickingPaste(false)
+          setPicking(null)
         },
-        Enter: () => void workspace.copyCurrent(),
-        KeyE: togglePreview,
         Backslash: () => setSidebar(!sidebarVisible),
         'Alt+KeyN': () => void workspace.newNote(),
-        'Alt+KeyS': startExtract,
+        // On a whiteboard these keys belong to the drawing tools.
+        ...(isBoard ? {} : { Enter: () => void copyCurrent(), KeyE: togglePreview, 'Alt+KeyS': startExtract }),
       }
       const run = handlers[event.altKey ? `Alt+${event.code}` : event.code]
       if (!run) return
@@ -453,22 +522,32 @@ export default function App() {
   const commands: Command[] = [
     { id: 'new-note', label: 'New note', icon: 'plus', shortcut: `${MOD_LABEL} ⌥ N`, run: workspace.newNote },
     { id: 'new-snippet', label: 'New snippet', icon: 'at', run: workspace.newSnippet },
-    { id: 'paste-snippet', label: 'Paste snippet text…', icon: 'at', run: startPaste },
-    { id: 'extract', label: 'Make a snippet from the selection', icon: 'at', shortcut: `${MOD_LABEL} ⌥ S`, run: startExtract },
-    ...(openDoc && !previewing
+    { id: 'new-board', label: 'New whiteboard', icon: 'board', run: () => workspace.newBoard() },
+    ...(isBoard
+      ? [{ id: 'download-board', label: 'Download whiteboard as PNG', icon: 'download' as const, run: downloadBoard }]
+      : [
+          { id: 'paste-snippet', label: 'Paste snippet text…', icon: 'at' as const, run: startPaste },
+          { id: 'extract', label: 'Make a snippet from the selection', icon: 'at' as const, shortcut: `${MOD_LABEL} ⌥ S`, run: startExtract },
+        ]),
+    ...(openDoc && !previewing && !isBoard
       ? [
           { id: 'checklist', label: 'Make a checklist', icon: 'checklist' as const, shortcut: `${MOD_LABEL} ⇧ L`, run: toggleChecklist },
           { id: 'comment', label: 'Comment out lines (left out when copying)', icon: 'comment' as const, shortcut: `${MOD_LABEL} /`, run: toggleComment },
+          { id: 'embed-board', label: 'Embed a whiteboard…', icon: 'board' as const, run: startEmbed },
         ]
       : []),
-    { id: 'copy', label: 'Copy with snippets filled in', icon: 'copy', shortcut: `${MOD_LABEL} ↵`, run: workspace.copyCurrent },
-    {
-      id: 'preview',
-      label: previewing ? 'Back to editing' : 'Preview with snippets filled in',
-      icon: previewing ? 'pencil' : 'eye',
-      shortcut: `${MOD_LABEL} E`,
-      run: togglePreview,
-    },
+    ...(isBoard
+      ? []
+      : [
+          { id: 'copy', label: 'Copy with snippets filled in', icon: 'copy' as const, shortcut: `${MOD_LABEL} ↵`, run: copyCurrent },
+          {
+            id: 'preview',
+            label: previewing ? 'Back to editing' : 'Preview with snippets filled in',
+            icon: previewing ? ('pencil' as const) : ('eye' as const),
+            shortcut: `${MOD_LABEL} E`,
+            run: togglePreview,
+          },
+        ]),
     {
       id: 'preview-highlights',
       label: settings.previewHighlights ? 'Preview: Hide snippet highlights' : 'Preview: Highlight snippets',
@@ -481,8 +560,8 @@ export default function App() {
       icon: 'note',
       run: () => updateSettings({ noteGrouping: settings.noteGrouping === 'date' ? 'none' : 'date' }),
     },
-    ...(openNote
-      ? [{ id: 'favorite', label: openNote.favorite ? 'Remove from favorites' : 'Add to favorites', icon: 'star' as const, run: toggleFavorite }]
+    ...(openNote ?? openBoard
+      ? [{ id: 'favorite', label: (openNote ?? openBoard)?.favorite ? 'Remove from favorites' : 'Add to favorites', icon: 'star' as const, run: toggleFavorite }]
       : []),
     { id: 'map', label: 'Snippet map', icon: 'map', run: () => setMapOpen(true) },
     { id: 'sidebar', label: sidebarVisible ? 'Hide sidebar' : 'Show sidebar', icon: 'sidebar', shortcut: `${MOD_LABEL} \\`, run: () => setSidebar(!sidebarVisible) },
@@ -497,10 +576,10 @@ export default function App() {
     { id: 'settings', label: 'Settings', icon: 'settings', run: () => setSettingsOpen('Settings') },
     { id: 'all-notes', label: 'Manage all notes', icon: 'note', run: () => setSettingsOpen('All notes') },
     ...(SAMPLE_DATA_COMMAND ? [{ id: 'sample-data', label: 'Add sample data', icon: 'plus' as const, run: addSamples }] : []),
-    { id: 'delete', label: openDoc?.kind === 'snippet' ? 'Delete this snippet' : 'Delete this note', icon: 'trash', run: () => requestDelete() },
+    { id: 'delete', label: `Delete this ${isBoard ? 'whiteboard' : (openDoc?.kind ?? 'note')}`, icon: 'trash', run: () => requestDelete() },
   ]
 
-  const searchItems: PaletteItem[] = paletteOpen && !pickingPaste
+  const searchItems: PaletteItem[] = paletteOpen && !picking
     ? [
         ...notes.map((note) => ({
           id: documentKey({ kind: 'note', id: note.id }),
@@ -511,6 +590,18 @@ export default function App() {
           searchText: note.body,
           run: () => open({ kind: 'note', id: note.id }),
         })),
+        ...boards.map((board) => {
+          const written = boardText(board.body).join(' ')
+          return {
+            id: documentKey({ kind: 'board', id: board.id }),
+            group: 'Whiteboards' as const,
+            label: board.title,
+            detail: written.slice(0, 120),
+            icon: 'board' as const,
+            searchText: `${board.title} ${written}`,
+            run: () => open({ kind: 'board', id: board.id }),
+          }
+        }),
         ...snippets.map((snippet) => ({
           id: documentKey({ kind: 'snippet', id: snippet.id }),
           group: 'Snippets' as const,
@@ -532,8 +623,23 @@ export default function App() {
       ]
     : []
 
+  const boardItems: PaletteItem[] =
+    paletteOpen && picking === 'board'
+      ? [
+          { id: 'embed:new', group: 'Whiteboards', label: 'New whiteboard', icon: 'plus', searchText: 'New whiteboard', run: embedNewBoard },
+          ...boards.map((board) => ({
+            id: `embed:${board.id}`,
+            group: 'Whiteboards' as const,
+            label: board.title,
+            icon: 'board' as const,
+            searchText: board.title,
+            run: () => embedBoard(board),
+          })),
+        ]
+      : []
+
   const pasteItems: PaletteItem[] =
-    paletteOpen && pickingPaste
+    paletteOpen && picking === 'paste'
       ? snippets.map((snippet) => ({
           id: `paste:${snippet.id}`,
           group: 'Snippets' as const,
@@ -555,6 +661,7 @@ export default function App() {
 
   const sidebarProps = {
     notes,
+    boards,
     snippets,
     openDoc,
     collapsedSections: settings.collapsedSections,
@@ -578,6 +685,10 @@ export default function App() {
     onNewSnippet: () => {
       if (isNarrow) setDrawerOpen(false)
       void workspace.newSnippet()
+    },
+    onNewBoard: () => {
+      if (isNarrow) setDrawerOpen(false)
+      void workspace.newBoard()
     },
     onShowMap: () => {
       if (isNarrow) setDrawerOpen(false)
@@ -623,10 +734,13 @@ export default function App() {
       <main className="stage">
         <TopBar
           sidebarOpen={sidebarVisible}
-          isSnippet={openSnippet !== undefined}
+          kind={openDoc?.kind ?? 'note'}
+          boardTitle={
+            openBoard && <BoardTitle key={openBoard.id + openBoard.title} title={openBoard.title} onRename={workspace.renameOpenBoard} onDone={focusEditor} />
+          }
           returnTo={returnToNote}
           previewing={previewing}
-          favorite={openNote ? openNote.favorite === true : undefined}
+          favorite={openNote || openBoard ? (openNote ?? openBoard)?.favorite === true : undefined}
           onShowSidebar={() => setSidebar(true)}
           onPeekSidebar={startPeek}
           onEndPeek={() => {
@@ -636,7 +750,8 @@ export default function App() {
           onNewNote={() => void workspace.newNote()}
           onReturn={() => workspace.returnTo && open(workspace.returnTo)}
           onTogglePreview={togglePreview}
-          onCopy={() => void workspace.copyCurrent()}
+          onCopy={() => void copyCurrent()}
+          onDownload={() => void downloadBoard()}
           onDelete={() => requestDelete()}
           onToggleFavorite={toggleFavorite}
         />
@@ -651,7 +766,7 @@ export default function App() {
               {documentWasDeleted ? 'Discard draft' : 'Use saved version'}
             </button>
             <button className="soft-button" onClick={documentWasDeleted ? workspace.saveDraftAsNote : workspace.replaceSavedVersion}>
-              {documentWasDeleted ? 'Save draft as new note' : 'Replace saved version with my draft'}
+              {documentWasDeleted ? `Save draft as new ${isBoard ? 'whiteboard' : 'note'}` : 'Replace saved version with my draft'}
             </button>
           </div>
         )}
@@ -674,34 +789,51 @@ export default function App() {
               ref={editorRef}
               document={workspace.editorDocument}
               snippets={snippetBodies}
+              boards={boards}
               placeholderText={openDoc?.kind === 'snippet' ? SNIPPET_PLACEHOLDER : NOTE_PLACEHOLDER}
               onChange={workspace.handleChange}
               onOpenSnippet={(name) => void workspace.openSnippetByName(name)}
               onCreateSnippet={(name) => void workspace.createSnippetInBackground(name)}
+              onOpenBoard={(id) => open({ kind: 'board', id })}
+              onNewBoard={embedNewBoard}
               onExtract={startExtract}
               onFolded={(name) => showToast(`Folded into $${name}. Type to rename it, or use $${name} again elsewhere.`)}
             />
           )}
+          {workspace.boardDocument && (
+            <BoardBoundary key={workspace.boardDocument.load}>
+              <Suspense fallback={<div className="board-host" aria-busy="true" />}>
+                <BoardCanvas
+                  ref={boardRef}
+                  documentKey={workspace.boardDocument.key}
+                  initialBody={workspace.boardDocument.body}
+                  theme={settings.theme}
+                  onChange={workspace.handleChange}
+                  onPreview={saveBoardPreview}
+                />
+              </Suspense>
+            </BoardBoundary>
+          )}
           {previewing && (
             <NotePreview
-              text={text}
-              snippets={snippetBodies}
+              text={copyText}
+              snippets={copyBodies}
               highlights={settings.previewHighlights}
               onOpenSnippet={(name) => void workspace.openSnippetByName(name)}
               onExit={exitPreview}
             />
           )}
         </div>
-        {openDoc && <StatusBar note={openNote} now={now} onError={() => showToast('Couldn’t change note lifespan.')} text={previewing ? expandedText : text} expandedText={expandedText} saveStatus={workspace.saveStatus} />}
+        {openDoc && !isBoard && <StatusBar note={openNote} now={now} onError={() => showToast('Couldn’t change note lifespan.')} text={previewing ? expandedText : text} expandedText={expandedText} saveStatus={workspace.saveStatus} />}
       </main>
 
       {mapOpen && <SnippetMap notes={notes} snippets={snippets} openDoc={openDoc} onOpen={open} onClose={closeMap} />}
       {paletteOpen && (
         <CommandPalette
-          // Picking a snippet to paste starts a fresh palette, with an empty search.
-          key={pickingPaste ? 'paste' : 'search'}
-          items={pickingPaste ? pasteItems : searchItems}
-          placeholder={pickingPaste ? 'Paste the text of a snippet' : undefined}
+          // Picking something to insert starts a fresh palette, with an empty search.
+          key={picking ?? 'search'}
+          items={picking === 'paste' ? pasteItems : picking === 'board' ? boardItems : searchItems}
+          placeholder={picking === 'paste' ? 'Paste the text of a snippet' : picking === 'board' ? 'Embed a whiteboard' : undefined}
           onClose={closePalette}
         />
       )}
@@ -715,6 +847,7 @@ export default function App() {
           trash={trash}
           now={now}
           snippetCount={snippets.length}
+          boardCount={boards.length}
           onChange={updateSettings}
           onExport={() => void exportBackup()}
           onImport={() => void importBackup()}
@@ -728,7 +861,9 @@ export default function App() {
       )}
       {deleteTarget && (
         <DeleteDialog
-          {...deleteCopy(deleteSnippetTarget, snippetUses(deleteSnippetTarget), documentText(deleteTarget))}
+          {...(deleteBoardTarget
+            ? boardDeleteCopy(deleteBoardTarget, notes, snippets)
+            : deleteCopy(deleteSnippetTarget, snippetUses(deleteSnippetTarget), documentText(deleteTarget)))}
           onConfirm={confirmDelete}
           onCancel={cancelDelete}
         />

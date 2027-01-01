@@ -132,14 +132,14 @@ export function RecentlyDeleted({ trash, now }: { trash: DeletedItem[]; now: num
   const [error, setError] = useState('')
   return (
     <div className="recently-deleted">
-      <p className="settings-note">Deleted notes, snippets and expired notes stay here for 30 days. Restoring a note restarts its countdown.</p>
+      <p className="settings-note">Deleted notes, whiteboards, snippets and expired notes stay here for 30 days. Restoring a note restarts its countdown.</p>
       {!trash.length && <p className="deleted-empty">Nothing recently deleted</p>}
       {error && <p role="alert">{error}</p>}
       {trash.map((entry) => (
         <div className="deleted-row" key={entry.key}>
-          <Icon name={entry.kind === 'note' ? 'note' : 'at'} size={16} />
+          <Icon name={entry.kind === 'note' ? 'note' : entry.kind === 'board' ? 'board' : 'at'} size={16} />
           <div>
-            <div className="deleted-title">{entry.kind === 'note' ? noteTitle(entry.item.body) : '@' + entry.item.name}</div>
+            <div className="deleted-title">{entry.kind === 'note' ? noteTitle(entry.item.body) : entry.kind === 'board' ? entry.item.title : '@' + entry.item.name}</div>
             <div className="settings-note">
               {entry.kind === 'note' && entry.expired ? 'Expired' : 'Deleted'} · {countdown(TRASH_DURATION - Math.max(0, now - entry.deletedAt))} left
             </div>

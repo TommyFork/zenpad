@@ -1,4 +1,5 @@
-import type { Note, Snippet } from './db'
+import { boardEmbed } from './boards'
+import type { Board, Note, Snippet } from './db'
 
 // Set by `vite build --mode sample` (see .env.sample), which PR previews use.
 // Production builds leave it unset, so the sample library is dropped from the bundle.
@@ -390,14 +391,61 @@ Kept around to check how older notes show up in the list.`,
   },
 ]
 
+// Covers a drawing with a connection between shapes, and a blank board. Excalidraw fills in what the elements leave out.
+const SAMPLE_BOARDS = [
+  {
+    title: 'Sync brainstorm',
+    age: 2 * HOUR,
+    favorite: true,
+    elements: [
+      { id: 'laptop', type: 'rectangle', x: 0, y: 0, width: 180, height: 80, strokeColor: '#1971c2', backgroundColor: '#a5d8ff', boundElements: [{ id: 'laptop-text', type: 'text' }, { id: 'copy', type: 'arrow' }] },
+      { id: 'laptop-text', type: 'text', x: 55, y: 27, width: 70, height: 25, text: 'Laptop', fontSize: 20, fontFamily: 5, containerId: 'laptop', textAlign: 'center', verticalAlign: 'middle' },
+      { id: 'phone', type: 'ellipse', x: 340, y: 0, width: 160, height: 80, strokeColor: '#2f9e44', backgroundColor: '#b2f2bb', boundElements: [{ id: 'phone-text', type: 'text' }, { id: 'copy', type: 'arrow' }] },
+      { id: 'phone-text', type: 'text', x: 390, y: 27, width: 60, height: 25, text: 'Phone', fontSize: 20, fontFamily: 5, containerId: 'phone', textAlign: 'center', verticalAlign: 'middle' },
+      { id: 'copy', type: 'arrow', x: 190, y: 40, width: 140, height: 0, points: [[0, 0], [140, 0]], endArrowhead: 'arrow', startBinding: { elementId: 'laptop', focus: 0, gap: 10 }, endBinding: { elementId: 'phone', focus: 0, gap: 10 } },
+      { id: 'question', type: 'text', x: 0, y: 130, width: 320, height: 25, text: 'What wins when both edit offline?', fontSize: 20, fontFamily: 5 },
+    ],
+  },
+  { title: 'Blank board', age: 5 * DAY, favorite: false, elements: [] },
+]
+
+const BOARD_NOTE = `# Sync brainstorm notes
+
+The embedded whiteboard shows as a card. Copying leaves it out, unless Settings says to copy its words.
+
+{board}
+
+- Laptop is the source of truth
+- Phone catches up when it opens
+
+1. Drag these lines around by the handle in the margin
+2. The numbers follow
+   - and children come along
+3. Or press ⌥ ↑ and ⌥ ↓
+
+This one points at a whiteboard that no longer exists:
+
+![Lost board](board:missing)`
+
 export interface SampleLibrary {
+  boards: Board[]
   notes: Note[]
   snippets: Snippet[]
 }
 
 // Timestamps are relative to `now` so the sidebar shows a spread of recent and older notes.
 export function buildSampleLibrary(now: number, newId: () => string = () => crypto.randomUUID()): SampleLibrary {
+  const boards = SAMPLE_BOARDS.map(({ title, age, favorite, elements }) => ({
+    id: newId(),
+    title,
+    body: elements.length > 0 ? JSON.stringify({ type: 'excalidraw', version: 2, source: 'zenpad', elements }) : '',
+    createdAt: now - age,
+    updatedAt: now - age,
+    ...(favorite ? { favorite } : {}),
+  }))
+  const notes = [...SAMPLE_NOTES, { body: BOARD_NOTE.replace('{board}', boardEmbed(boards[0])), age: 2 * HOUR }]
   return {
+    boards,
     snippets: SAMPLE_SNIPPETS.map(({ name, body, age }) => ({
       id: newId(),
       name,
@@ -405,7 +453,7 @@ export function buildSampleLibrary(now: number, newId: () => string = () => cryp
       createdAt: now - age,
       updatedAt: now - age,
     })),
-    notes: SAMPLE_NOTES.map(({ body, age, favorite }, index) => ({
+    notes: notes.map(({ body, age, favorite }: SampleNote, index) => ({
       ttlDays: favorite ? 0 : index % 2 ? 14 : 30,
       ttlStart: now,
       id: newId(),

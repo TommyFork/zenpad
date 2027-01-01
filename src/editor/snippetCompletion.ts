@@ -6,6 +6,7 @@ import {
   type Completion,
   type CompletionContext,
   type CompletionResult,
+  type CompletionSource,
 } from '@codemirror/autocomplete'
 import { Prec } from '@codemirror/state'
 import { keymap, type EditorView } from '@codemirror/view'
@@ -61,7 +62,7 @@ function pasteSelectedSnippet(view: EditorView): boolean {
   return true
 }
 
-export function snippetCompletion(onCreateSnippet: (name: string) => void) {
+export function snippetCompletion(onCreateSnippet: (name: string) => void, otherSources: CompletionSource[] = []) {
   function source(context: CompletionContext): CompletionResult | null {
     const typed = context.matchBefore(TYPED_SNIPPET)
     if (!typed) return null
@@ -83,7 +84,7 @@ export function snippetCompletion(onCreateSnippet: (name: string) => void) {
 
   return [
     autocompletion({
-      override: [source, variableCompletionSource],
+      override: [source, variableCompletionSource, ...otherSources],
       optionClass: (completion) => (completion.type ? `cm-completion-${completion.type}` : ''),
       // Shown on the highlighted snippet only, so the list stays quiet.
       addToOptions: [

@@ -5,6 +5,8 @@ import { LanguageSupport } from '@codemirror/language'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
 import { EditorState, Prec, Transaction, type Extension } from '@codemirror/state'
 import { drawSelection, EditorView, keymap, placeholder, tooltips } from '@codemirror/view'
+import { blockHandles } from './blockHandles'
+import { boardEmbeds, setBoards, type BoardSummary } from './boardEmbeds'
 import { checklists, toggleChecklistLines } from './checklists'
 import { comments, toggleComment } from './comments'
 import { extractTooltip } from './extractTooltip'
@@ -14,6 +16,8 @@ import { parseDocumentKey } from '../app/documents'
 import { readOpenBlocks, writeOpenBlocks } from '../lib/settings'
 import { blockWrapping, foldVariableBlocks, noteVariables, openBlockNames } from './noteVariables'
 import { replaceState } from './replaceState'
+import { richPaste } from './richPaste'
+import { slashMenu } from './slashMenu'
 import { snippetChips } from './snippetChips'
 import { snippetCompletion } from './snippetCompletion'
 import { setSnippetBodies, snippetBodiesField, type SnippetBodies } from './snippetState'
@@ -68,6 +72,8 @@ export interface EditorHandle {
   replace: (selection: EditorSelection, insert: string) => boolean
   // Puts text at the cursor, over any selected text.
   insert: (text: string) => boolean
+  // Puts text on a line of its own, at the cursor's line if that's blank or else below it.
+  insertLine: (text: string) => boolean
   // Turns the selected lines into a checklist, or back into plain lines.
   toggleChecklist: () => void
   // Turns the selected lines into comments, or back into text.
@@ -78,11 +84,15 @@ interface EditorProps {
   ref?: Ref<EditorHandle>
   document: EditorDocument
   snippets: SnippetBodies
+  boards: readonly BoardSummary[]
   placeholderText: string
   onChange: (key: string, text: string) => void
   // Opens the named snippet, creating it first when it doesn't exist yet.
   onOpenSnippet: (name: string) => void
   onCreateSnippet: (name: string) => void
+  onOpenBoard: (id: string) => void
+  // Asks to draw a new whiteboard and embed it at the cursor.
+  onNewBoard: () => void
   // Asks to move the selected text into a new snippet.
   onExtract: () => void
   // Called after the selected text was folded away into a block with this name.
@@ -93,10 +103,13 @@ export function Editor({
   ref,
   document,
   snippets,
+  boards,
   placeholderText,
   onChange,
   onOpenSnippet,
   onCreateSnippet,
+  onOpenBoard,
+  onNewBoard,
   onExtract,
   onFolded,
 }: EditorProps) {
@@ -106,10 +119,11 @@ export function Editor({
   const openKey = useRef<string | null>(null)
   const extensionsRef = useRef<Extension[]>([])
   const snippetsRef = useRef(snippets)
-  const callbacks = useRef({ onChange, onOpenSnippet, onCreateSnippet, onExtract, onFolded })
+  const boardsRef = useRef(boards)
+  const callbacks = useRef({ onChange, onOpenSnippet, onCreateSnippet, onOpenBoard, onNewBoard, onExtract, onFolded })
 
   useEffect(() => {
-    callbacks.current = { onChange, onOpenSnippet, onCreateSnippet, onExtract, onFolded }
+    callbacks.current = { onChange, onOpenSnippet, onCreateSnippet, onOpenBoard, onNewBoard, onExtract, onFolded }
   })
 
   useImperativeHandle(
@@ -155,6 +169,21 @@ export function Editor({
         view.focus()
         return true
       },
+      insertLine(text) {
+        const view = viewRef.current
+        if (!view || !openKey.current) return false
+        const line = view.state.doc.lineAt(view.state.selection.main.head)
+        const blank = line.text.trim() === ''
+        const insert = blank ? `${text}\n` : `\n\n${text}\n`
+        const from = blank ? line.from : line.to
+        view.dispatch({
+          changes: { from, to: line.to, insert },
+          selection: { anchor: from + insert.length },
+          scrollIntoView: true,
+          userEvent: 'input.paste',
+        })
+        return true
+      },
       toggleChecklist() {
         const view = viewRef.current
         if (!view) return
@@ -194,11 +223,14 @@ export function Editor({
       keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
       snippetBodiesField,
       snippetChips((name) => callbacks.current.onOpenSnippet(name)),
-      snippetCompletion((name) => callbacks.current.onCreateSnippet(name)),
+      snippetCompletion((name) => callbacks.current.onCreateSnippet(name), [slashMenu(() => callbacks.current.onNewBoard())]),
+      boardEmbeds((id) => callbacks.current.onOpenBoard(id)),
+      richPaste,
       noteVariables,
       checklists({ interactive: true }),
       listEditing,
       comments,
+      blockHandles,
       extractTooltip(
         () => callbacks.current.onExtract(),
         (name) => callbacks.current.onFolded(name),
@@ -254,7 +286,7 @@ export function Editor({
     openKey.current = document.key
     // Blocks start folded, except the ones left open last time. A cached state keeps them as they were.
     const folds = cached ? [] : foldVariableBlocks(view.state, new Set(readOpenBlocks(document.key)))
-    view.dispatch({ effects: [setSnippetBodies.of(snippetsRef.current), ...folds] })
+    view.dispatch({ effects: [setSnippetBodies.of(snippetsRef.current), setBoards.of(boardsRef.current), ...folds] })
     if (cached) view.dispatch({ effects: EditorView.scrollIntoView(state.selection.main.head, { y: 'center' }) })
     else view.scrollDOM.scrollTop = 0
     if (document.focus) view.focus()
@@ -264,6 +296,11 @@ export function Editor({
     snippetsRef.current = snippets
     viewRef.current?.dispatch({ effects: setSnippetBodies.of(snippets) })
   }, [snippets])
+
+  useEffect(() => {
+    boardsRef.current = boards
+    viewRef.current?.dispatch({ effects: setBoards.of(boards) })
+  }, [boards])
 
   return <div className="editor-host" ref={hostRef} />
 }
